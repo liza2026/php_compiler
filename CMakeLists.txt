@@ -16,6 +16,10 @@ add_executable(php_parser
         main.cpp
         core/helpers/Console.cpp
         core/helpers/Buffer.cpp
+        core/nodes/DeclNode.cpp
+        core/nodes/ExprNode.cpp
+        core/nodes/StmtNode.cpp
+        core/nodes/TreePrinter.cpp
         ${FLEX_Lexer_OUTPUTS}
         ${BISON_Parser_OUTPUTS}
 )
