@@ -72,6 +72,8 @@ ExprNode* ExprNode::createNamedArg(std::string* name, ExprNode* value) {
 ExprNode* ExprNode::createArray(std::vector<ExprNode*>* items) {
     ExprNode* result = new ExprNode(ArrayExpr);
     result->operands = *items;
+    /* запятая в конце списка - не пропуск */
+    if (!result->operands.empty() && !result->operands.back()) result->operands.pop_back();
     return result;
 }
 

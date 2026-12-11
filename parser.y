@@ -137,7 +137,8 @@ program
       }
     | program top_stmt {
           Console::ParserLog("program (program top_stmt)");
-          $$ = addToList($1, $2);
+          if ($2 && $2->type != EmptyStmt) $1->push_back($2);
+          $$ = $1;
           root = $$;
       }
     ;
@@ -169,7 +170,8 @@ stmt_list
       }
     | stmt_list stmt {
           Console::ParserLog("stmt_list (stmt_list stmt)");
-          $$ = addToList($1, $2);
+          if ($2 && $2->type != EmptyStmt) $1->push_back($2);
+          $$ = $1;
       }
     ;
 
@@ -792,6 +794,7 @@ foreach_array_items
       }
     | foreach_array_items ',' is_reference '$' ID {
           Console::ParserLog("foreach_array_items (foreach_array_items , is_reference $ ID)");
+          if ($1->empty()) $1->push_back(nullptr);   /* пропуск перед первой запятой */
           $$ = addToList($1, ExprNode::createVar($5, $3));
       }
     | foreach_array_items ',' {

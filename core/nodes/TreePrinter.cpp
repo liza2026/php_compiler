@@ -88,7 +88,10 @@ private:
             default: break;
         }
         int id = node(label, "ellipse", "#fff2cc");
-        for (ExprNode* op : e->operands) link(id, expr(op));
+        for (ExprNode* op : e->operands) {
+            if (!op && e->type == ArrayExpr) link(id, node("skip", "box", "#eeeeee"));
+            else link(id, expr(op));
+        }
         return id;
     }
 
