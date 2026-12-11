@@ -434,7 +434,7 @@ expr
       }
     | expr '=' expr {
           Console::ParserLog("expr (expr = expr)");
-          $$ = ExprNode::createOp(AssignExpr, $1, $3);
+          $$ = ExprNode::createAssign($1, $3);
       }
     | expr PLUS_EQUAL expr {
           Console::ParserLog("expr (expr PLUS_EQUAL expr)");

@@ -42,6 +42,21 @@ ExprNode* ExprNode::createOp(ExprType type, ExprNode* left, ExprNode* right) {
     return result;
 }
 
+/* $a[i] = v и $a[] = v сворачиваются в один узел, остальные присваивания не меняются */
+ExprNode* ExprNode::createAssign(ExprNode* left, ExprNode* value) {
+    if (left->type != IndexExpr) return createOp(AssignExpr, left, value);
+
+    ExprNode* result;
+    if (left->operands.size() == 2) {
+        result = createOp(ArraySetExpr, left->operands[0], left->operands[1]);
+        result->operands.push_back(value);
+    } else {
+        result = createOp(ArrayAppendExpr, left->operands[0], value);
+    }
+    delete left;
+    return result;
+}
+
 ExprNode* ExprNode::createTernary(ExprNode* cond, ExprNode* ifTrue, ExprNode* ifFalse) {
     ExprNode* result = new ExprNode(TernaryExpr);
     result->operands = {cond, ifTrue, ifFalse};
@@ -152,6 +167,8 @@ std::string exprTypeName(ExprType type) {
         case CoalesceExpr: return "?\?";
         case InstanceofExpr: return "instanceof";
         case TernaryExpr: return "? :";
+        case ArraySetExpr: return "[ ]=";
+        case ArrayAppendExpr: return "[ ]= (append)";
     }
     return "?";
 }

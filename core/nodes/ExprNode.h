@@ -24,6 +24,8 @@ enum ExprType {
     ArrayPairExpr,      // operands[0] => operands[1]
     SpreadExpr,         // ...operands[0]
     IndexExpr,          // operands[0][operands[1]]; у $a[] (добавление в конец) operands[1] нет
+    ArraySetExpr,       // operands[0][operands[1]] = operands[2]
+    ArrayAppendExpr,    // operands[0][] = operands[1]
 
     /* обращение к членам класса: operands[0] - объект/класс, operands[1] - имя члена */
     PropExpr,           // ->
@@ -81,6 +83,7 @@ public:
     static ExprNode* createNamedArg(std::string* name, ExprNode* value);
     static ExprNode* createArray(std::vector<ExprNode*>* items);
     static ExprNode* createCall(ExprNode* callee, std::vector<ExprNode*>* args);
+    static ExprNode* createAssign(ExprNode* left, ExprNode* value);
 };
 
 std::string exprTypeName(ExprType type);
