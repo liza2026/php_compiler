@@ -1,8 +1,14 @@
 #include "TreePrinter.h"
 #include "DeclNode.h"
 
-#include <fstream>
+#include <csignal>
+#include <cstdio>
 #include <sstream>
+
+#ifdef _WIN32
+#define popen _popen
+#define pclose _pclose
+#endif
 
 /* Каждая функция печатает узел и его потомков и возвращает номер узла,
    чтобы родитель мог провести к нему стрелку */
@@ -154,9 +160,24 @@ private:
     }
 };
 
-bool printTreeDot(const std::vector<StmtNode*>* program, const std::string& path) {
-    std::ofstream out(path);
-    if (!out) return false;
-    DotPrinter(out).program(program);
-    return true;
+bool printTreeSvg(const std::vector<StmtNode*>* program, const std::string& path) {
+    if (!program) return false;
+
+    /* описание дерева собирается в памяти */
+    std::ostringstream dot;
+    DotPrinter(dot).program(program);
+    const std::string text = dot.str();
+
+#ifndef _WIN32
+    std::signal(SIGPIPE, SIG_IGN); // чтобы программа не упала, если dot не запустился
+#endif
+
+    /* и передаётся на стандартный вход Graphviz */
+    const std::string command = "dot -Tsvg -o \"" + path + "\"";
+    FILE* pipe = popen(command.c_str(), "w");
+    if (!pipe) return false;
+
+    bool written = fwrite(text.data(), 1, text.size(), pipe) == text.size();
+    bool finished = pclose(pipe) == 0;
+    return written && finished;
 }

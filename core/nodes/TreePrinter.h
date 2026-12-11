@@ -5,6 +5,6 @@
 #include <vector>
 #include "StmtNode.h"
 
-bool printTreeDot(const std::vector<StmtNode*>* program, const std::string& path);
+bool printTreeSvg(const std::vector<StmtNode*>* program, const std::string& path);
 
 #endif //PHP_COMPILER_TREEPRINTER_H

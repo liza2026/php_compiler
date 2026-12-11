@@ -44,8 +44,10 @@ int main(int argc, char* argv[]) {
     printf("Parse OK\n");
 
     /* синтаксическое дерево - в файл ast.dot рядом с запуском */
-    if (root && printTreeDot(root, "ast.dot")) {
-        printf("Syntax tree: ast.dot (picture: dot -Tsvg ast.dot -o ast.svg)\n");
+    if (printTreeSvg(root, "ast.svg")) {
+        printf("Syntax tree: ast.svg\n");
+    } else {
+        printf("Warning: failed to generate ast.svg (is Graphviz installed?)\n");
     }
     return 0;
 }
