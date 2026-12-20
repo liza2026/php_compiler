@@ -48,9 +48,28 @@ ExprNode* ExprNode::createOp(ExprType type, ExprNode* left, ExprNode* right) {
     return result;
 }
 
-/* $a[i] = v и $a[] = v сворачиваются в один узел, остальные присваивания не меняются */
-ExprNode* ExprNode::createAssign(ExprNode* left, ExprNode* value) {
-    if (left->type != IndexExpr) return createOp(AssignExpr, left, value);
+/* Узлы-операторы, для которых присваивание относится к самому правому операнду:
+   !$x = f() это !($x = f()), $a && $b = 1 это $a && ($b = 1).
+   Бинарные операторы в enum идут подряд: от PlusExpr до InstanceofExpr */
+static bool isOperator(ExprType type) {
+    switch (type) {
+        case NotExpr: case UMinusExpr: case UPlusExpr: case BitNotExpr: case SilenceExpr:
+        case TernaryExpr:
+            return true;
+        default:
+            return type >= PlusExpr && type <= InstanceofExpr;
+    }
+}
+
+/* Все присваивания: = += -= и т.д. $a[i] = v и $a[] = v сворачиваются в один узел */
+ExprNode* ExprNode::createAssign(ExprType type, ExprNode* left, ExprNode* value) {
+    if (isOperator(left->type)) {
+        ExprNode*& right = left->operands.back();
+        right = createAssign(type, right, value);
+        return left;
+    }
+
+    if (type != AssignExpr || left->type != IndexExpr) return createOp(type, left, value);
 
     ExprNode* result;
     if (left->operands.size() == 2) {

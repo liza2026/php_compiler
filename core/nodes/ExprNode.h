@@ -65,6 +65,7 @@ public:
     std::string name;
     long long intValue = 0;
     double floatValue = 0;
+    bool boolValue = false;
     std::vector<ExprNode*> operands;
 
     /* у new аргументы уже добавлены: new Foo()() - это вызов результата */
@@ -84,7 +85,7 @@ public:
     static ExprNode* createArray(std::vector<ExprNode*>* items);
     static ExprNode* createCall(ExprNode* callee, std::vector<ExprNode*>* args);
     static ExprNode* createBool(bool value);
-    static ExprNode* createAssign(ExprNode* left, ExprNode* value);
+    static ExprNode* createAssign(ExprType type, ExprNode* left, ExprNode* value);
 };
 
 std::string exprTypeName(ExprType type);

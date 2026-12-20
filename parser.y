@@ -433,59 +433,59 @@ expr
       }
     | expr '=' expr {
           Console::ParserLog("expr (expr = expr)");
-          $$ = ExprNode::createAssign($1, $3);
+          $$ = ExprNode::createAssign(AssignExpr, $1, $3);
       }
     | expr PLUS_EQUAL expr {
           Console::ParserLog("expr (expr PLUS_EQUAL expr)");
-          $$ = ExprNode::createOp(PlusAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(PlusAssignExpr, $1, $3);
       }
     | expr MINUS_EQUAL expr {
           Console::ParserLog("expr (expr MINUS_EQUAL expr)");
-          $$ = ExprNode::createOp(MinusAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(MinusAssignExpr, $1, $3);
       }
     | expr MUL_EQUAL expr {
           Console::ParserLog("expr (expr MUL_EQUAL expr)");
-          $$ = ExprNode::createOp(MulAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(MulAssignExpr, $1, $3);
       }
     | expr DIV_EQUAL expr {
           Console::ParserLog("expr (expr DIV_EQUAL expr)");
-          $$ = ExprNode::createOp(DivAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(DivAssignExpr, $1, $3);
       }
     | expr CONCAT_EQUAL expr {
           Console::ParserLog("expr (expr CONCAT_EQUAL expr)");
-          $$ = ExprNode::createOp(ConcatAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(ConcatAssignExpr, $1, $3);
       }
     | expr MOD_EQUAL expr {
           Console::ParserLog("expr (expr MOD_EQUAL expr)");
-          $$ = ExprNode::createOp(ModAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(ModAssignExpr, $1, $3);
       }
     | expr POW_EQUAL expr {
           Console::ParserLog("expr (expr POW_EQUAL expr)");
-          $$ = ExprNode::createOp(PowAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(PowAssignExpr, $1, $3);
       }
     | expr AND_EQUAL expr {
           Console::ParserLog("expr (expr AND_EQUAL expr)");
-          $$ = ExprNode::createOp(AndAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(AndAssignExpr, $1, $3);
       }
     | expr OR_EQUAL expr {
           Console::ParserLog("expr (expr OR_EQUAL expr)");
-          $$ = ExprNode::createOp(OrAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(OrAssignExpr, $1, $3);
       }
     | expr XOR_EQUAL expr {
           Console::ParserLog("expr (expr XOR_EQUAL expr)");
-          $$ = ExprNode::createOp(XorAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(XorAssignExpr, $1, $3);
       }
     | expr SL_EQUAL expr {
           Console::ParserLog("expr (expr SL_EQUAL expr)");
-          $$ = ExprNode::createOp(SlAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(SlAssignExpr, $1, $3);
       }
     | expr SR_EQUAL expr {
           Console::ParserLog("expr (expr SR_EQUAL expr)");
-          $$ = ExprNode::createOp(SrAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(SrAssignExpr, $1, $3);
       }
     | expr COALESCE_EQUAL expr {
           Console::ParserLog("expr (expr COALESCE_EQUAL expr)");
-          $$ = ExprNode::createOp(CoalesceAssignExpr, $1, $3);
+          $$ = ExprNode::createAssign(CoalesceAssignExpr, $1, $3);
       }
     | INC expr {
           Console::ParserLog("expr (INC expr)");
