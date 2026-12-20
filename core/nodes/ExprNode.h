@@ -10,7 +10,7 @@ enum ExprType {
     IntExpr,            // intValue
     FloatExpr,          // floatValue
     StringExpr,         // name - текст строки
-    TrueExpr, FalseExpr, NullExpr,
+    BoolExpr, NullExpr,
     ConstExpr,          // name - имя без $: константа, функция или класс (Foo, strlen)
     NameExpr,           // name - имя члена класса после -> ?-> :: и имя именованного аргумента
     SelfExpr, ParentExpr, StaticExpr,
@@ -83,6 +83,7 @@ public:
     static ExprNode* createNamedArg(std::string* name, ExprNode* value);
     static ExprNode* createArray(std::vector<ExprNode*>* items);
     static ExprNode* createCall(ExprNode* callee, std::vector<ExprNode*>* args);
+    static ExprNode* createBool(bool value);
     static ExprNode* createAssign(ExprNode* left, ExprNode* value);
 };
 

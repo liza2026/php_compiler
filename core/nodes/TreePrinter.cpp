@@ -84,6 +84,7 @@ private:
             case FloatExpr: { std::ostringstream s; s << e->floatValue; label += " " + s.str(); break; }
             case StringExpr: label += " \"" + e->name + "\""; break;
             case ConstExpr: case NameExpr: case NamedArgExpr: label += " " + e->name; break;
+            case BoolExpr: label += e->boolValue ? " true" : " false"; break;
             case VarExpr: label += e->name; break;
             default: break;
         }

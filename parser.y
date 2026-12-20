@@ -54,7 +54,8 @@ void yyerror(const char* msg);
 %token ERROR
 
 /* Ключевые слова и константы */
-%token ECHO_KW ARRAY TRUE FALSE NULLPTR
+%token ECHO_KW ARRAY NULLPTR
+%token <flag> BOOLEAN_LITERAL
 %token AS BREAK CASE CATCH CLASS CONST CONTINUE
 %token DEFAULT DO ELSE ELSEIF
 %token ENDFOR ENDFOREACH ENDIF ENDSWITCH ENDWHILE
@@ -342,13 +343,9 @@ expr
           Console::ParserLog("expr (CONSTANT_STRING)");
           $$ = ExprNode::createString($1);
       }
-    | TRUE {
-          Console::ParserLog("expr (TRUE)");
-          $$ = ExprNode::createSimple(TrueExpr);
-      }
-    | FALSE {
-          Console::ParserLog("expr (FALSE)");
-          $$ = ExprNode::createSimple(FalseExpr);
+    | BOOLEAN_LITERAL {
+          Console::ParserLog("expr (BOOLEAN_LITERAL)");
+          $$ = ExprNode::createBool($1);
       }
     | NULLPTR {
           Console::ParserLog("expr (NULLPTR)");
@@ -908,13 +905,9 @@ type_name
           Console::ParserLog("type_name (NULLPTR)");
           $$ = new std::string("null");
       }
-    | FALSE {
-          Console::ParserLog("type_name (FALSE)");
-          $$ = new std::string("false");
-      }
-    | TRUE {
-          Console::ParserLog("type_name (TRUE)");
-          $$ = new std::string("true");
+    | BOOLEAN_LITERAL {
+          Console::ParserLog("type_name (BOOLEAN_LITERAL)");
+          $$ = new std::string($1 ? "true" : "false");
       }
     | SELF {
           Console::ParserLog("type_name (SELF)");
@@ -1060,13 +1053,9 @@ identifier
           Console::ParserLog("identifier (ARRAY)");
           $$ = new std::string("array");
       }
-    | TRUE {
-          Console::ParserLog("identifier (TRUE)");
-          $$ = new std::string("true");
-      }
-    | FALSE {
-          Console::ParserLog("identifier (FALSE)");
-          $$ = new std::string("false");
+    | BOOLEAN_LITERAL {
+          Console::ParserLog("identifier (BOOLEAN_LITERAL)");
+          $$ = new std::string($1 ? "true" : "false");
       }
     | NULLPTR {
           Console::ParserLog("identifier (NULLPTR)");
