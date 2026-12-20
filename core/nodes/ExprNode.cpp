@@ -16,6 +16,12 @@ ExprNode* ExprNode::createFloat(double value) {
     return result;
 }
 
+ExprNode* ExprNode::createBool(bool value) {
+    ExprNode* result = new ExprNode(BoolExpr);
+    result->boolValue = value;
+    return result;
+}
+
 ExprNode* ExprNode::createString(std::string* value) {
     return createName(StringExpr, value);
 }
@@ -78,8 +84,7 @@ std::string exprTypeName(ExprType type) {
         case IntExpr: return "int";
         case FloatExpr: return "float";
         case StringExpr: return "string";
-        case TrueExpr: return "true";
-        case FalseExpr: return "false";
+        case BoolExpr: return "bool";
         case NullExpr: return "null";
         case ConstExpr: return "name";
         case NameExpr: return "member name";

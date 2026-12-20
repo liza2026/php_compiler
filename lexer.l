@@ -217,8 +217,18 @@ or              { Console::LexLog(yylineno, "Operator: or"); return LOGICAL_OR; 
 xor             { Console::LexLog(yylineno, "Operator: xor"); return LOGICAL_XOR; }
 
     /* Константы */
-true            { Console::LexLog(yylineno, "Boolean: true"); return TRUE; }
-false           { Console::LexLog(yylineno, "Boolean: false"); return FALSE; }
+true {
+    Console::LexLog(yylineno, "Boolean: true");
+    yylval.flag = true;
+    return BOOLEAN_LITERAL;
+}
+
+false {
+    Console::LexLog(yylineno, "Boolean: false");
+    yylval.flag = false;
+    return BOOLEAN_LITERAL;
+}
+
 null            { Console::LexLog(yylineno, "Null: null"); return NULLPTR; }
 
     /* Операторы */
