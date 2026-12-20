@@ -373,6 +373,7 @@ expr
       }
     | '(' expr ')' {
           Console::ParserLog("expr (( expr ))");
+          $2->parenthesized = true;
           $$ = $2;
       }
     | '[' array_items_opt ']' {

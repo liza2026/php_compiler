@@ -71,6 +71,9 @@ public:
     /* у new аргументы уже добавлены: new Foo()() - это вызов результата */
     bool hasArgs = false;
 
+    /* выражение было в скобках: (new Foo)(1), (!$x) = 5 */
+    bool parenthesized = false;
+
     explicit ExprNode(ExprType type);
 
     static ExprNode* createInt(long long value);

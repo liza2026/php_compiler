@@ -63,6 +63,8 @@ static bool isOperator(ExprType type) {
 
 /* Все присваивания: = += -= и т.д. $a[i] = v и $a[] = v сворачиваются в один узел */
 ExprNode* ExprNode::createAssign(ExprType type, ExprNode* left, ExprNode* value) {
+    if (left->parenthesized) return createOp(type, left, value);   // слева скобки: это ошибка, её найдёт семантика
+
     if (isOperator(left->type)) {
         ExprNode*& right = left->operands.back();
         right = createAssign(type, right, value);
@@ -106,7 +108,7 @@ ExprNode* ExprNode::createArray(std::vector<ExprNode*>* items) {
    Поэтому аргументы, идущие сразу после new, переносим в узел new */
 ExprNode* ExprNode::createCall(ExprNode* callee, std::vector<ExprNode*>* args) {
     ExprNode* result = callee;
-    if (callee->type != NewExpr || callee->hasArgs) {
+    if (callee->type != NewExpr || callee->hasArgs || callee->parenthesized) {
         result = new ExprNode(CallExpr);
         result->operands.push_back(callee);
     }
