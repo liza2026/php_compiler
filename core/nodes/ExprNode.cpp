@@ -71,17 +71,22 @@ ExprNode* ExprNode::createAssign(ExprType type, ExprNode* left, ExprNode* value)
         return left;
     }
 
-    if (type != AssignExpr || left->type != IndexExpr) return createOp(type, left, value);
-
-    ExprNode* result;
-    if (left->operands.size() == 2) {
-        result = createOp(ArraySetExpr, left->operands[0], left->operands[1]);
-        result->operands.push_back(value);
-    } else {
-        result = createOp(ArrayAppendExpr, left->operands[0], value);
+    /* запись в элемент, свойство или статическое свойство - отдельные узлы.
+       Остальное (в том числе ?->, A::CONST и составные присваивания) остаётся как есть */
+    if (type != AssignExpr) return createOp(type, left, value);
+    ExprType setType;
+    switch (left->type) {
+        case IndexExpr: setType = left->operands.size() == 2 ? ArraySetExpr : ArrayAppendExpr; break;
+        case PropExpr: setType = PropSetExpr; break;
+        case StaticMemberExpr:
+            if (left->operands[1]->type == NameExpr) return createOp(type, left, value);   // A::CONST = 1
+            setType = StaticPropSetExpr;
+            break;
+        default: return createOp(type, left, value);
     }
-    delete left;
-    return result;
+    left->type = setType;          // операнды левой части остаются на месте, добавляется значение
+    left->operands.push_back(value);
+    return left;
 }
 
 ExprNode* ExprNode::createTernary(ExprNode* cond, ExprNode* ifTrue, ExprNode* ifFalse) {
@@ -104,11 +109,28 @@ ExprNode* ExprNode::createArray(std::vector<ExprNode*>* items) {
     return result;
 }
 
+/* $o->m(), $o?->m(), A::m() - вызовы методов, а не вызовы значения свойства.
+   ($o->p)() в скобках остаётся обычным вызовом */
+static ExprType methodCallType(const ExprNode* callee) {
+    if (callee->parenthesized) return CallExpr;
+    switch (callee->type) {
+        case PropExpr: return MethodCallExpr;
+        case NullsafePropExpr: return NullsafeMethodCallExpr;
+        case StaticMemberExpr: return StaticCallExpr;
+        default: return CallExpr;
+    }
+}
+
 /* По приоритетам new сворачивается раньше скобок: new Foo(1) разбирается как (new Foo)(1).
    Поэтому аргументы, идущие сразу после new, переносим в узел new */
 ExprNode* ExprNode::createCall(ExprNode* callee, std::vector<ExprNode*>* args) {
     ExprNode* result = callee;
-    if (callee->type != NewExpr || callee->hasArgs || callee->parenthesized) {
+    ExprType kind = methodCallType(callee);
+    if (callee->type == NewExpr && !callee->hasArgs && !callee->parenthesized) {
+        /* аргументы конструктора */
+    } else if (kind != CallExpr) {
+        callee->type = kind;       // операнды уже [объект или класс, имя]
+    } else {
         result = new ExprNode(CallExpr);
         result->operands.push_back(callee);
     }
@@ -135,6 +157,11 @@ std::string exprTypeName(ExprType type) {
         case ArrayPairExpr: return "=>";
         case SpreadExpr: return "...";
         case IndexExpr: return "[ ]";
+        case PropSetExpr: return "->=";
+        case StaticPropSetExpr: return "::=";
+        case MethodCallExpr: return "->( )";
+        case NullsafeMethodCallExpr: return "?->( )";
+        case StaticCallExpr: return "::( )";
         case PropExpr: return "->";
         case NullsafePropExpr: return "?->";
         case StaticMemberExpr: return "::";

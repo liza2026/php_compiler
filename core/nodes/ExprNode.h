@@ -26,6 +26,8 @@ enum ExprType {
     IndexExpr,          // operands[0][operands[1]]; у $a[] (добавление в конец) operands[1] нет
     ArraySetExpr,       // operands[0][operands[1]] = operands[2]
     ArrayAppendExpr,    // operands[0][] = operands[1]
+    PropSetExpr,        // operands[0]->operands[1] = operands[2]
+    StaticPropSetExpr,  // operands[0]::operands[1] = operands[2]; operands[1] - $p
 
     /* обращение к членам класса: operands[0] - объект/класс, operands[1] - имя члена */
     PropExpr,           // ->
@@ -34,6 +36,9 @@ enum ExprType {
 
     /* вызовы */
     CallExpr,           // operands[0] - что вызываем, далее аргументы
+    MethodCallExpr,         // operands[0]->operands[1](аргументы): объект, имя метода, далее аргументы
+    NullsafeMethodCallExpr, // operands[0]?->operands[1](аргументы)
+    StaticCallExpr,         // operands[0]::operands[1](аргументы): класс, имя метода, далее аргументы
     NamedArgExpr,       // name: operands[0]
     NewExpr,            // operands[0] - класс, далее аргументы конструктора
 
