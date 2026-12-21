@@ -27,10 +27,6 @@ enum ExprType {
     ListExpr,           // [a, k => b, [c], , &d] слева от = или в foreach: operands - места для записи, nullptr - пропуск
     ListAssignExpr,     // operands[0] (ListExpr) = operands[1]
     AssignRefExpr,      // operands[0] = &operands[1]
-    ArraySetExpr,       // operands[0][operands[1]] = operands[2]
-    ArrayAppendExpr,    // operands[0][] = operands[1]
-    PropSetExpr,        // operands[0]->operands[1] = operands[2]
-    StaticPropSetExpr,  // operands[0]::operands[1] = operands[2]; operands[1] - $p
 
     /* обращение к членам класса: operands[0] - объект/класс, operands[1] - имя члена */
     PropExpr,           // ->

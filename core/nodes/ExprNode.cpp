@@ -71,7 +71,7 @@ static bool isOperator(ExprType type) {
     }
 }
 
-/* Все присваивания: = += -= и т.д. $a[i] = v и $a[] = v сворачиваются в один узел */
+/* Все присваивания: = += -= и т.д. */
 ExprNode* ExprNode::createAssign(ExprType type, ExprNode* left, ExprNode* value) {
     if (left->parenthesized) return createOp(type, left, value);   // слева скобки: это ошибка, её найдёт семантика
 
@@ -81,9 +81,8 @@ ExprNode* ExprNode::createAssign(ExprType type, ExprNode* left, ExprNode* value)
         return left;
     }
 
-    /* запись в элемент, свойство или статическое свойство - отдельные узлы.
-       Остальное (в том числе ?->, A::CONST и составные присваивания) остаётся как есть */
     if (type != AssignExpr) return createOp(type, left, value);
+
     /* $a = &$b: присваивание по ссылке - отдельная операция */
     if (value->type == RefExpr && !value->parenthesized) {
         ExprNode* source = value->operands[0];
@@ -96,19 +95,8 @@ ExprNode* ExprNode::createAssign(ExprType type, ExprNode* left, ExprNode* value)
         markPattern(left);
         return createOp(ListAssignExpr, left, value);
     }
-    ExprType setType;
-    switch (left->type) {
-        case IndexExpr: setType = left->operands.size() == 2 ? ArraySetExpr : ArrayAppendExpr; break;
-        case PropExpr: setType = PropSetExpr; break;
-        case StaticMemberExpr:
-            if (left->operands[1]->type == NameExpr) return createOp(type, left, value);   // A::CONST = 1
-            setType = StaticPropSetExpr;
-            break;
-        default: return createOp(type, left, value);
-    }
-    left->type = setType;          // операнды левой части остаются на месте, добавляется значение
-    left->operands.push_back(value);
-    return left;
+
+    return createOp(type, left, value);
 }
 
 ExprNode* ExprNode::createTernary(ExprNode* cond, ExprNode* ifTrue, ExprNode* ifFalse) {
@@ -185,8 +173,6 @@ std::string exprTypeName(ExprType type) {
         case ArrayPairExpr: return "=>";
         case SpreadExpr: return "...";
         case IndexExpr: return "[ ]";
-        case PropSetExpr: return "->=";
-        case StaticPropSetExpr: return "::=";
         case MethodCallExpr: return "->( )";
         case NullsafeMethodCallExpr: return "?->( )";
         case StaticCallExpr: return "::( )";
@@ -253,8 +239,6 @@ std::string exprTypeName(ExprType type) {
         case ListExpr: return "list [ ]";
         case ListAssignExpr: return "[ ] = (list)";
         case AssignRefExpr: return "=&";
-        case ArraySetExpr: return "[ ]=";
-        case ArrayAppendExpr: return "[ ]= (append)";
     }
     return "?";
 }
