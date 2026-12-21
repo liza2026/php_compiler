@@ -85,8 +85,8 @@ void yyerror(const char* msg);
 /* Нетерминалы */
 %type <stmtList>    program stmt_list else_if_stmts alt_else_if_stmts case_list catch_list_e
 %type <stmt>        top_stmt stmt block
-%type <expr>        expr expr_e variable
-%type <exprList>    expr_list array_items_opt array_items for_exprs foreach_array_items argument_list
+%type <expr>        expr expr_e variable array_item
+%type <exprList>    expr_list array_items_opt array_item_list for_exprs foreach_array_items argument_list
 %type <paramList>   parameter_list_e parameter_list
 %type <param>       parameter
 %type <flag>        is_reference
@@ -678,46 +678,42 @@ expr_e
       }
     ;
 
-/* список элементов массива */
+/* список элементов массива; пустой элемент (nullptr) - пропуск в [$a, , $b] = ...,
+   завершающий пропуск убирается в createArray */
 array_items_opt
-    : %empty {
-          Console::ParserLog("array_items_opt (empty)");
-          $$ = createList<ExprNode*>();
-      }
-    | array_items {
-          Console::ParserLog("array_items_opt (array_items)");
-          $$ = $1;
-      }
-    | array_items ',' {
-          Console::ParserLog("array_items_opt (array_items ,)");
+    : array_item_list {
+          Console::ParserLog("array_items_opt (array_item_list)");
           $$ = $1;
       }
     ;
 
-array_items
-    : expr {
-          Console::ParserLog("array_items (expr)");
+array_item_list
+    : array_item {
+          Console::ParserLog("array_item_list (array_item)");
           $$ = createList($1);
       }
-    | expr DOUBLE_ARROW expr {
-          Console::ParserLog("array_items (expr DOUBLE_ARROW expr)");
-          $$ = createList(ExprNode::createOp(ArrayPairExpr, $1, $3));
-      }
-    | ELLIPSIS expr {
-          Console::ParserLog("array_items (ELLIPSIS expr)");
-          $$ = createList(ExprNode::createOp(SpreadExpr, $2));
-      }
-    | array_items ',' expr {
-          Console::ParserLog("array_items (array_items , expr)");
+    | array_item_list ',' array_item {
+          Console::ParserLog("array_item_list (array_item_list , array_item)");
           $$ = addToList($1, $3);
       }
-    | array_items ',' expr DOUBLE_ARROW expr {
-          Console::ParserLog("array_items (array_items , expr DOUBLE_ARROW expr)");
-          $$ = addToList($1, ExprNode::createOp(ArrayPairExpr, $3, $5));
+    ;
+
+array_item
+    : %empty {
+          Console::ParserLog("array_item (empty)");
+          $$ = nullptr;
       }
-    | array_items ',' ELLIPSIS expr {
-          Console::ParserLog("array_items (array_items , ELLIPSIS expr)");
-          $$ = addToList($1, ExprNode::createOp(SpreadExpr, $4));
+    | expr {
+          Console::ParserLog("array_item (expr)");
+          $$ = $1;
+      }
+    | expr DOUBLE_ARROW expr {
+          Console::ParserLog("array_item (expr DOUBLE_ARROW expr)");
+          $$ = ExprNode::createOp(ArrayPairExpr, $1, $3);
+      }
+    | ELLIPSIS expr {
+          Console::ParserLog("array_item (ELLIPSIS expr)");
+          $$ = ExprNode::createOp(SpreadExpr, $2);
       }
     ;
 

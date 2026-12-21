@@ -48,6 +48,16 @@ ExprNode* ExprNode::createOp(ExprType type, ExprNode* left, ExprNode* right) {
     return result;
 }
 
+/* Слева от = и в foreach массив - это образец: его элементы места для записи.
+   Вложенные [..] и ключи вида k => [..] тоже становятся образцами */
+static void markPattern(ExprNode* list) {
+    list->type = ListExpr;
+    for (ExprNode* item : list->operands) {
+        if (item && item->type == ArrayPairExpr) item = item->operands[1];
+        if (item && item->type == ArrayExpr) markPattern(item);
+    }
+}
+
 /* Узлы-операторы, для которых присваивание относится к самому правому операнду:
    !$x = f() это !($x = f()), $a && $b = 1 это $a && ($b = 1).
    Бинарные операторы в enum идут подряд: от PlusExpr до InstanceofExpr */
@@ -74,6 +84,18 @@ ExprNode* ExprNode::createAssign(ExprType type, ExprNode* left, ExprNode* value)
     /* запись в элемент, свойство или статическое свойство - отдельные узлы.
        Остальное (в том числе ?->, A::CONST и составные присваивания) остаётся как есть */
     if (type != AssignExpr) return createOp(type, left, value);
+    /* $a = &$b: присваивание по ссылке - отдельная операция */
+    if (value->type == RefExpr && !value->parenthesized) {
+        ExprNode* source = value->operands[0];
+        delete value;
+        return createOp(AssignRefExpr, left, source);
+    }
+
+    /* [$a, $b] = ... */
+    if (left->type == ArrayExpr) {
+        markPattern(left);
+        return createOp(ListAssignExpr, left, value);
+    }
     ExprType setType;
     switch (left->type) {
         case IndexExpr: setType = left->operands.size() == 2 ? ArraySetExpr : ArrayAppendExpr; break;
@@ -106,6 +128,12 @@ ExprNode* ExprNode::createArray(std::vector<ExprNode*>* items) {
     result->operands = *items;
     /* запятая в конце списка - не пропуск */
     if (!result->operands.empty() && !result->operands.back()) result->operands.pop_back();
+    return result;
+}
+
+ExprNode* ExprNode::createPattern(std::vector<ExprNode*>* items) {
+    ExprNode* result = createArray(items);
+    markPattern(result);
     return result;
 }
 
@@ -222,6 +250,9 @@ std::string exprTypeName(ExprType type) {
         case CoalesceExpr: return "?\?";
         case InstanceofExpr: return "instanceof";
         case TernaryExpr: return "? :";
+        case ListExpr: return "list [ ]";
+        case ListAssignExpr: return "[ ] = (list)";
+        case AssignRefExpr: return "=&";
         case ArraySetExpr: return "[ ]=";
         case ArrayAppendExpr: return "[ ]= (append)";
     }

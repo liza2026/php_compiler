@@ -24,6 +24,9 @@ enum ExprType {
     ArrayPairExpr,      // operands[0] => operands[1]
     SpreadExpr,         // ...operands[0]
     IndexExpr,          // operands[0][operands[1]]; у $a[] (добавление в конец) operands[1] нет
+    ListExpr,           // [a, k => b, [c], , &d] слева от = или в foreach: operands - места для записи, nullptr - пропуск
+    ListAssignExpr,     // operands[0] (ListExpr) = operands[1]
+    AssignRefExpr,      // operands[0] = &operands[1]
     ArraySetExpr,       // operands[0][operands[1]] = operands[2]
     ArrayAppendExpr,    // operands[0][] = operands[1]
     PropSetExpr,        // operands[0]->operands[1] = operands[2]
@@ -91,6 +94,7 @@ public:
     static ExprNode* createTernary(ExprNode* cond, ExprNode* ifTrue, ExprNode* ifFalse);
     static ExprNode* createNamedArg(std::string* name, ExprNode* value);
     static ExprNode* createArray(std::vector<ExprNode*>* items);
+    static ExprNode* createPattern(std::vector<ExprNode*>* items);     // [$a, [$b]] в foreach
     static ExprNode* createCall(ExprNode* callee, std::vector<ExprNode*>* args);
     static ExprNode* createBool(bool value);
     static ExprNode* createAssign(ExprType type, ExprNode* left, ExprNode* value);
