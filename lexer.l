@@ -1,10 +1,10 @@
-    /* не поддерживаем сканирование нескольких файлов */
+/* не поддерживаем сканирование нескольких файлов */
 %option noyywrap
     /* не вводим тексты с клавиатуры */
 %option never-interactive
     /* автоматическое отслеживание номера строки */
 %option yylineno
-    /* ключевые слова, приведения типов и 0X/E в числах - без учёта регистра */
+    /* ключевые слова и 0X/E в числах - без учёта регистра */
 %option case-insensitive
     /* стек состояний: строки и вставки {$ ... } вкладываются друг в друга */
 %option stack
@@ -15,9 +15,33 @@
     #include <cstdlib>  // strtoll
     #include <cerrno>   // для макроса errno
     #include <vector>
+    #include <deque>
     #include "core/helpers/Console.h"
     #include "core/helpers/Buffer.h"
+    #include "parser.tab.hpp"
     using std::string;
+
+    /* Flex-функция сканирует один токен, а yylex (в конце файла) сначала отдаёт токены из очереди:
+       одно совпадение может породить несколько токенов (строка с вставками - это ( "a" . ($x) . "b" )) */
+    #define YY_DECL int scanToken()
+    int scanToken();
+
+    struct PendingToken { int token; YYSTYPE value; };
+    static std::deque<PendingToken> pendingTokens;
+
+    /* для каждой открытой строки "...": была ли в ней вставка */
+    static std::vector<bool> stringHasInterp;
+    /* для каждой открытой вставки {$...} или ${...}: сколько "{" открыто внутри и нужна ли "}" парсеру */
+    struct Interp { int depth; bool dollarExpr; };
+    static std::vector<Interp> interps;
+
+    int lexerErrors = 0;
+    int lastToken = 0;
+
+    void pushToken(int token);
+    void pushString(int token, const std::string& text);
+    int popPending();
+    void startInterpolation(Buffer& stringBuf);
 
     std::string formatDouble(double value);
     std::string stripUnderscores(const std::string& text);
@@ -37,7 +61,11 @@
    STRING_S      - '...'
    STRING_D      - "..."
    INTERP_INDEX  - [ключ] после $var внутри "..."
-   INTERP_PROP   - ->свойство после $var внутри "..." */
+   INTERP_PROP   - ->свойство после $var внутри "..."
+   Строка в двойных кавычках парсеру отдаётся как обычное выражение:
+     "abc"            -> CONSTANT_STRING
+     "a $x b {$y} c"  -> ( "a " . ( $x ) . " b " . ( $y ) . " c" )
+   то есть '"' и фрагменты строк в грамматике не нужны */
 
 %s IN_CURLY
 %x NOPHP
@@ -57,7 +85,7 @@ DIGITS      {DIGIT}(_?{DIGIT})*
 EXPONENT    e[+-]?{DIGITS}
 
 LABEL       [A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*
-VARIABLE    \${LABEL}
+DOLLAR_NAME \${LABEL}
 
 INTEGER      [1-9]{DIGIT}*(_{DIGIT}+)*|0
 INT_DEC      [1-9](_?{DIGIT})*|0
@@ -68,9 +96,7 @@ INT_OCT_OLD  0(_?[0-7])+
 FLOAT        ({DIGITS}\.{DIGITS}?|\.{DIGITS}){EXPONENT}?|{DIGITS}{EXPONENT}
 NUMBER_ANY   {FLOAT}|{INT_HEX}|{INT_BIN}|{INT_OCT_NEW}|{INT_OCT_OLD}|{INTEGER}
 
-NAME_QUALIFIED         {LABEL}(\\{LABEL})+
-NAME_FULLY_QUALIFIED   \\{LABEL}(\\{LABEL})*
-NAME_RELATIVE          namespace(\\{LABEL})+
+
 
     /* текст в "...": любой символ, кроме " \ $ {, и экранированная пара */
 STRING_TEXT (\\(.|\n)|[^"\\${])+
@@ -81,8 +107,6 @@ STRING_TEXT (\\(.|\n)|[^"\\${])+
     static bool started = false;   // файл начинается с HTML, а не с PHP-кода
     static Buffer commentBuf;
     static Buffer stringBuf;
-    /* Сколько "{" открыто внутри текущей {$...} (чтобы "}" не закрыла её раньше времени) */
-    static std::vector<int> exprDepth;
 
     if (!started) {
         started = true;
@@ -93,208 +117,198 @@ STRING_TEXT (\\(.|\n)|[^"\\${])+
 
     /*  Вне PHP-кода */
 <NOPHP>"<?php" {
-    Console::Log("OpenTag: <?php");
+    Console::LexLog(yylineno, "OpenTag: <?php");
     BEGIN(INITIAL);
 }
 <NOPHP>"<?=" {
-    Console::Log("OpenTagEcho: <?=");
+    Console::LexLog(yylineno, "OpenTagEcho: <?=");
     BEGIN(INITIAL);
+    return ECHO_KW;
 }
 <NOPHP>([^<]|"<"[^?<])+|"<" {
-    Console::Log("HTML text: \"" + string(yytext) + "\"");
+    Console::LexLog(yylineno, "HTML text: \"" + string(yytext) + "\"");
+    yylval.str = new std::string(yytext);
+    return INLINE_HTML;
 }
 <NOPHP><<EOF>> { yyterminate(); }
 
     /* внутри {$ ... } это не закрывающий тег, а обычные ? и > */
 <IN_CURLY>"?>" {
     yyless(1);
-    Console::Log("Operator: ?");
+    Console::LexLog(yylineno, "Operator: ?");
+    return '?';
 }
 
 "?>" {
-    Console::Log("CloseTag: ?>");
+    Console::LexLog(yylineno, "CloseTag: ?>");
     BEGIN(NOPHP);
+    return ';';
 }
 
 
     /* внутри вставки {$ ... } каждая { открывает вложенное состояние, а } закрывает его */
 <IN_CURLY>"{" {
-    Console::Log("Separator: {");
-    exprDepth.back()++;
+    Console::LexLog(yylineno, "Separator: {");
+    interps.back().depth++;
+    return '{';
 }
 <IN_CURLY>"}" {
-    if (exprDepth.back() > 0) {
-        exprDepth.back()--;
-        Console::Log("Separator: }");
+    if (interps.back().depth > 0) {
+        interps.back().depth--;
+        Console::LexLog(yylineno, "Separator: }");
+        return '}';
     } else {
-        Console::Log("InterpolationEnd: }");
-        exprDepth.pop_back();
+        Console::LexLog(yylineno, "InterpolationEnd: }");
+        /* у ${выражение} парсер видит '$' '{' выражение '}', у остальных вставок '}' в токены не попадает */
+        if (interps.back().dollarExpr) pushToken('}');
+        pushToken(')');
+        interps.pop_back();
         yy_pop_state();
+        return popPending();
     }
 }
 
 
     /* Ключевые слова */
-abstract        { Console::Log("Keyword: abstract"); }
-array           { Console::Log("Keyword: array"); }
-as              { Console::Log("Keyword: as"); }
-break           { Console::Log("Keyword: break"); }
-callable        { Console::Log("Keyword: callable"); }
-case            { Console::Log("Keyword: case"); }
-catch           { Console::Log("Keyword: catch"); }
-class           { Console::Log("Keyword: class"); }
-clone           { Console::Log("Keyword: clone"); }
-const           { Console::Log("Keyword: const"); }
-continue        { Console::Log("Keyword: continue"); }
-declare         { Console::Log("Keyword: declare"); }
-default         { Console::Log("Keyword: default"); }
-do              { Console::Log("Keyword: do"); }
-echo            { Console::Log("Keyword: echo"); }
-else            { Console::Log("Keyword: else"); }
-elseif          { Console::Log("Keyword: elseif"); }
-empty           { Console::Log("Keyword: empty"); }
-enddeclare      { Console::Log("Keyword: enddeclare"); }
-endfor          { Console::Log("Keyword: endfor"); }
-endforeach      { Console::Log("Keyword: endforeach"); }
-endif           { Console::Log("Keyword: endif"); }
-endswitch       { Console::Log("Keyword: endswitch"); }
-endwhile        { Console::Log("Keyword: endwhile"); }
-enum            { Console::Log("Keyword: enum"); }
-eval            { Console::Log("Keyword: eval"); }
-exit|die        { Console::Log("Keyword: exit"); }
-extends         { Console::Log("Keyword: extends"); }
-final           { Console::Log("Keyword: final"); }
-finally         { Console::Log("Keyword: finally"); }
-fn              { Console::Log("Keyword: fn"); }
-for             { Console::Log("Keyword: for"); }
-foreach         { Console::Log("Keyword: foreach"); }
-function        { Console::Log("Keyword: function"); }
-global          { Console::Log("Keyword: global"); }
-goto            { Console::Log("Keyword: goto"); }
-if              { Console::Log("Keyword: if"); }
-implements      { Console::Log("Keyword: implements"); }
-include         { Console::Log("Keyword: include"); }
-include_once    { Console::Log("Keyword: include_once"); }
-instanceof      { Console::Log("Keyword: instanceof"); }
-insteadof       { Console::Log("Keyword: insteadof"); }
-interface       { Console::Log("Keyword: interface"); }
-isset           { Console::Log("Keyword: isset"); }
-list            { Console::Log("Keyword: list"); }
-match           { Console::Log("Keyword: match"); }
-namespace       { Console::Log("Keyword: namespace"); }
-new             { Console::Log("Keyword: new"); }
-print           { Console::Log("Keyword: print"); }
-private         { Console::Log("Keyword: private"); }
-protected       { Console::Log("Keyword: protected"); }
-public          { Console::Log("Keyword: public"); }
-readonly        { Console::Log("Keyword: readonly"); }
-require         { Console::Log("Keyword: require"); }
-require_once    { Console::Log("Keyword: require_once"); }
-return          { Console::Log("Keyword: return"); }
-static          { Console::Log("Keyword: static"); }
-switch          { Console::Log("Keyword: switch"); }
-throw           { Console::Log("Keyword: throw"); }
-trait           { Console::Log("Keyword: trait"); }
-try             { Console::Log("Keyword: try"); }
-unset           { Console::Log("Keyword: unset"); }
-use             { Console::Log("Keyword: use"); }
-var             { Console::Log("Keyword: var"); }
-while           { Console::Log("Keyword: while"); }
-yield           { Console::Log("Keyword: yield"); }
-yield[ \t\r\n]+from { Console::Log("Keyword: yield from"); }
+array           { Console::LexLog(yylineno, "Keyword: array"); return ARRAY; }
+as              { Console::LexLog(yylineno, "Keyword: as"); return AS; }
+break           { Console::LexLog(yylineno, "Keyword: break"); return BREAK; }
+case            { Console::LexLog(yylineno, "Keyword: case"); return CASE; }
+catch           { Console::LexLog(yylineno, "Keyword: catch"); return CATCH; }
+class           { Console::LexLog(yylineno, "Keyword: class"); return CLASS; }
+const           { Console::LexLog(yylineno, "Keyword: const"); return CONST; }
+continue        { Console::LexLog(yylineno, "Keyword: continue"); return CONTINUE; }
+default         { Console::LexLog(yylineno, "Keyword: default"); return DEFAULT; }
+do              { Console::LexLog(yylineno, "Keyword: do"); return DO; }
+echo            { Console::LexLog(yylineno, "Keyword: echo"); return ECHO_KW; }
+else            { Console::LexLog(yylineno, "Keyword: else"); return ELSE; }
+elseif          { Console::LexLog(yylineno, "Keyword: elseif"); return ELSEIF; }
+endfor          { Console::LexLog(yylineno, "Keyword: endfor"); return ENDFOR; }
+endforeach      { Console::LexLog(yylineno, "Keyword: endforeach"); return ENDFOREACH; }
+endif           { Console::LexLog(yylineno, "Keyword: endif"); return ENDIF; }
+endswitch       { Console::LexLog(yylineno, "Keyword: endswitch"); return ENDSWITCH; }
+endwhile        { Console::LexLog(yylineno, "Keyword: endwhile"); return ENDWHILE; }
+extends         { Console::LexLog(yylineno, "Keyword: extends"); return EXTENDS; }
+finally         { Console::LexLog(yylineno, "Keyword: finally"); return FINALLY; }
+fn              { Console::LexLog(yylineno, "Keyword: fn"); return FN; }
+for             { Console::LexLog(yylineno, "Keyword: for"); return FOR; }
+foreach         { Console::LexLog(yylineno, "Keyword: foreach"); return FOREACH; }
+function        { Console::LexLog(yylineno, "Keyword: function"); return FUNCTION; }
+if              { Console::LexLog(yylineno, "Keyword: if"); return IF; }
+instanceof      { Console::LexLog(yylineno, "Keyword: instanceof"); return INSTANCEOF; }
+new             { Console::LexLog(yylineno, "Keyword: new"); return NEW; }
+private         { Console::LexLog(yylineno, "Keyword: private"); return PRIVATE; }
+protected       { Console::LexLog(yylineno, "Keyword: protected"); return PROTECTED; }
+public          { Console::LexLog(yylineno, "Keyword: public"); return PUBLIC; }
+return          { Console::LexLog(yylineno, "Keyword: return"); return RETURN; }
+static          { Console::LexLog(yylineno, "Keyword: static"); return STATIC; }
+switch          { Console::LexLog(yylineno, "Keyword: switch"); return SWITCH; }
+parent          { Console::LexLog(yylineno, "Keyword: parent"); return PARENT; }
+self            { Console::LexLog(yylineno, "Keyword: self"); return SELF; }
+throw           { Console::LexLog(yylineno, "Keyword: throw"); return THROW; }
+try             { Console::LexLog(yylineno, "Keyword: try"); return TRY; }
+use             { Console::LexLog(yylineno, "Keyword: use"); return USE; }
+var             { Console::LexLog(yylineno, "Keyword: var"); return VAR; }
+while           { Console::LexLog(yylineno, "Keyword: while"); return WHILE; }
 
     /* Ключевые слова, являющиеся операторами */
-and             { Console::Log("Operator: and"); }
-or              { Console::Log("Operator: or"); }
-xor             { Console::Log("Operator: xor"); }
+and             { Console::LexLog(yylineno, "Operator: and"); return LOGICAL_AND; }
+or              { Console::LexLog(yylineno, "Operator: or"); return LOGICAL_OR; }
+xor             { Console::LexLog(yylineno, "Operator: xor"); return LOGICAL_XOR; }
 
     /* Константы */
-true            { Console::Log("Boolean: true"); }
-false           { Console::Log("Boolean: false"); }
-null            { Console::Log("Null: null"); }
-__(line|file|dir|function|class|method|namespace|trait)__ {
-    Console::Log("MagicConstant: " + string(yytext));
+true {
+    Console::LexLog(yylineno, "Boolean: true");
+    yylval.flag = true;
+    return BOOLEAN_LITERAL;
 }
 
-    /* Приведения типов: (int) (string) ... */
-"("[ \t]*(int|integer)[ \t]*")"     { Console::Log("Cast: (int)"); }
-"("[ \t]*(float|double)[ \t]*")"    { Console::Log("Cast: (float)"); }
-"("[ \t]*(string|binary)[ \t]*")"   { Console::Log("Cast: (string)"); }
-"("[ \t]*array[ \t]*")"             { Console::Log("Cast: (array)"); }
-"("[ \t]*object[ \t]*")"            { Console::Log("Cast: (object)"); }
-"("[ \t]*(bool|boolean)[ \t]*")"    { Console::Log("Cast: (bool)"); }
+false {
+    Console::LexLog(yylineno, "Boolean: false");
+    yylval.flag = false;
+    return BOOLEAN_LITERAL;
+}
 
+null            { Console::LexLog(yylineno, "Null: null"); return NULLPTR; }
 
     /* Операторы */
-"..."   { Console::Log("Operator: ..."); }
-"**="   { Console::Log("Operator: **="); }
-"<=>"   { Console::Log("Operator: <=>"); }
-"??="   { Console::Log("Operator: ?" "?="); }
-"==="   { Console::Log("Operator: ==="); }
-"!=="   { Console::Log("Operator: !=="); }
-"=="    { Console::Log("Operator: =="); }
-"!="|"<>" { Console::Log("Operator: !="); }
-"<="    { Console::Log("Operator: <="); }
-">="    { Console::Log("Operator: >="); }
-"&&"    { Console::Log("Operator: &&"); }
-"||"    { Console::Log("Operator: ||"); }
-"??"    { Console::Log("Operator: ??"); }
-"=>"    { Console::Log("Operator: =>"); }
-"++"    { Console::Log("Operator: ++"); }
-"--"    { Console::Log("Operator: --"); }
-"**"    { Console::Log("Operator: **"); }
-"+="    { Console::Log("Operator: +="); }
-"-="    { Console::Log("Operator: -="); }
-"*="    { Console::Log("Operator: *="); }
-"/="    { Console::Log("Operator: /="); }
-".="    { Console::Log("Operator: .="); }
-"%="    { Console::Log("Operator: %="); }
-"&="    { Console::Log("Operator: &="); }
-"|="    { Console::Log("Operator: |="); }
-"^="    { Console::Log("Operator: ^="); }
-"<<="   { Console::Log("Operator: <<="); }
-">>="   { Console::Log("Operator: >>="); }
-"<<"    { Console::Log("Operator: <<"); }
-">>"    { Console::Log("Operator: >>"); }
+"..."   { Console::LexLog(yylineno, "Operator: ..."); return ELLIPSIS; }
+"**="   { Console::LexLog(yylineno, "Operator: **="); return POW_EQUAL; }
+"<=>"   { Console::LexLog(yylineno, "Operator: <=>"); return SPACESHIP; }
+"??="   { Console::LexLog(yylineno, "Operator: ?" "?="); return COALESCE_EQUAL; }
+"==="   { Console::LexLog(yylineno, "Operator: ==="); return IS_IDENTICAL; }
+"!=="   { Console::LexLog(yylineno, "Operator: !=="); return IS_NOT_IDENTICAL; }
+"=="    { Console::LexLog(yylineno, "Operator: =="); return IS_EQUAL; }
+"!="|"<>" { Console::LexLog(yylineno, "Operator: !="); return IS_NOT_EQUAL; }
+"<="    { Console::LexLog(yylineno, "Operator: <="); return IS_SMALLER_OR_EQUAL; }
+">="    { Console::LexLog(yylineno, "Operator: >="); return IS_GREATER_OR_EQUAL; }
+"&&"    { Console::LexLog(yylineno, "Operator: &&"); return BOOLEAN_AND; }
+"||"    { Console::LexLog(yylineno, "Operator: ||"); return BOOLEAN_OR; }
+"??"    { Console::LexLog(yylineno, "Operator: ??"); return COALESCE; }
+"=>"    { Console::LexLog(yylineno, "Operator: =>"); return DOUBLE_ARROW; }
+"++"    { Console::LexLog(yylineno, "Operator: ++"); return INC; }
+"--"    { Console::LexLog(yylineno, "Operator: --"); return DEC; }
+"**"    { Console::LexLog(yylineno, "Operator: **"); return POW; }
+"+="    { Console::LexLog(yylineno, "Operator: +="); return PLUS_EQUAL; }
+"-="    { Console::LexLog(yylineno, "Operator: -="); return MINUS_EQUAL; }
+"*="    { Console::LexLog(yylineno, "Operator: *="); return MUL_EQUAL; }
+"/="    { Console::LexLog(yylineno, "Operator: /="); return DIV_EQUAL; }
+".="    { Console::LexLog(yylineno, "Operator: .="); return CONCAT_EQUAL; }
+"%="    { Console::LexLog(yylineno, "Operator: %="); return MOD_EQUAL; }
+"&="    { Console::LexLog(yylineno, "Operator: &="); return AND_EQUAL; }
+"|="    { Console::LexLog(yylineno, "Operator: |="); return OR_EQUAL; }
+"^="    { Console::LexLog(yylineno, "Operator: ^="); return XOR_EQUAL; }
+"<<="   { Console::LexLog(yylineno, "Operator: <<="); return SL_EQUAL; }
+">>="   { Console::LexLog(yylineno, "Operator: >>="); return SR_EQUAL; }
+"<<"    { Console::LexLog(yylineno, "Operator: <<"); return SL; }
+">>"    { Console::LexLog(yylineno, "Operator: >>"); return SR; }
 
     /* Односимвольные операторы и разделители */
 [-+*/%.=<>!?&|^~@] {
-    Console::Log("Operator: " + string(yytext));
+    Console::LexLog(yylineno, "Operator: " + string(yytext));
+    return yytext[0];
 }
-[()\[\],;:\\] {
-    Console::Log("Separator: " + string(yytext));
+[()\[\],;:] {
+    Console::LexLog(yylineno, "Separator: " + string(yytext));
+    return yytext[0];
 }
 "$" {
-    Console::Log("Dollar: $");
+    Console::LexLog(yylineno, "Dollar: $");
+    return '$';
 }
 "{" {
-    Console::Log("Separator: {");
+    Console::LexLog(yylineno, "Separator: {");
+    return '{';
 }
 "}" {
-    Console::Log("Separator: }");
+    Console::LexLog(yylineno, "Separator: }");
+    return '}';
 }
-"#[" {
-    Console::Log("AttributeOpen: #[");
-}
+
 
 
     /* Обращение к члену класса: после -> ?-> :: идёт имя, даже ключевое слово */
 "->" {
-    Console::Log("Operator: ->");
+    Console::LexLog(yylineno, "Operator: ->");
     yy_push_state(MEMBER);
+    return OBJECT_OPERATOR;
 }
 "?->" {
-    Console::Log("Operator: ?->");
+    Console::LexLog(yylineno, "Operator: ?->");
     yy_push_state(MEMBER);
+    return NULLSAFE_OBJECT_OPERATOR;
 }
 "::" {
-    Console::Log("Operator: ::");
+    Console::LexLog(yylineno, "Operator: ::");
     yy_push_state(MEMBER);
+    return DOUBLE_COLON;
 }
 
 <MEMBER>{LABEL} {
-    Console::Log("Identifier: " + string(yytext));
+    Console::LexLog(yylineno, "Identifier: " + string(yytext));
+    yylval.str = new std::string(yytext);
     yy_pop_state();
+    return ID;
 }
 <MEMBER>[ \t\r\n]+ { }
 <MEMBER>. {
@@ -309,88 +323,119 @@ __(line|file|dir|function|class|method|namespace|trait)__ {
     /* Идентификаторы и переменные */
     /* ключевые слова выше: при равной длине побеждает правило, написанное раньше */
 {LABEL} {
-    Console::Log("Identifier: " + string(yytext));
+    Console::LexLog(yylineno, "Identifier: " + string(yytext));
+    yylval.str = new std::string(yytext);
+    return ID;
 }
-{NAME_RELATIVE} {
-    Console::Log("Identifier (relative): " + string(yytext));
+
+    /* $имя -> два токена '$' и ID (имя идёт следом из очереди): пробелов между ними быть не может,
+       а имя - всегда ID, даже если совпадает с ключевым словом ($class, $if) */
+{DOLLAR_NAME} {
+    Console::LexLog(yylineno, "Variable: " + string(yytext));
+    pushString(ID, yytext + 1);
+    return '$';
 }
-{NAME_QUALIFIED} {
-    Console::Log("Identifier (qualified): " + string(yytext));
-}
-{NAME_FULLY_QUALIFIED} {
-    Console::Log("Identifier (fully qualified): " + string(yytext));
-}
-{VARIABLE} {
-    Console::Log("Variable: " + string(yytext));
+    /* $$имя, ${выражение}: '$' сам по себе допустим только перед $ или { без пробелов; остальные '$' - ошибка */
+"$"/[$\{] {
+    Console::LexLog(yylineno, "Separator: $");
+    return '$';
 }
 \$[0-9][A-Za-z0-9_]* {
-    Console::Error("Invalid variable name '" + string(yytext) + "' at line " + std::to_string(yylineno));
+    BEGIN(INITIAL);
+    Console::LexError(yylineno, "Invalid variable name '" + string(yytext) + "'");
+    lexerErrors++;
+    return ERROR;
 }
 
 
     /* Числовые константы */
 {FLOAT} {
     double value = std::strtod(stripUnderscores(yytext).c_str(), nullptr);
-    Console::Log("Float: " + formatDouble(value));
+    Console::LexLog(yylineno, "Float: " + formatDouble(value));
+    yylval.dval = value;
+    return DNUMBER;
 }
 {INT_HEX} {
     std::string int_str = stripUnderscores(yytext).substr(2);
     if (isBigInteger(int_str, 16)) {
         double value = calcBigInteger(int_str, 16);
-        Console::Log("Float: " + formatDouble(value));
+        Console::LexLog(yylineno, "Float: " + formatDouble(value));
+        yylval.dval = value;
+        return DNUMBER;
     }
     else {
         long long value = std::strtoll(int_str.c_str(), nullptr, 16);
-        Console::Log("Integer (hex): " + std::to_string(value));
+        Console::LexLog(yylineno, "Integer (hex): " + std::to_string(value));
+        yylval.ival = value;
+        return LNUMBER;
     }
 }
 {INT_BIN} {
     std::string int_str = stripUnderscores(yytext).substr(2);
     if (isBigInteger(int_str, 2)) {
         double value = calcBigInteger(int_str, 2);
-        Console::Log("Float: " + formatDouble(value));
+        Console::LexLog(yylineno, "Float: " + formatDouble(value));
+        yylval.dval = value;
+        return DNUMBER;
     }
     else {
         long long value = std::strtoll(int_str.c_str(), nullptr, 2);
-        Console::Log("Integer (binary): " + std::to_string(value));
+        Console::LexLog(yylineno, "Integer (binary): " + std::to_string(value));
+        yylval.ival = value;
+        return LNUMBER;
     }
 }
 {INT_OCT_NEW} {
     std::string int_str = stripUnderscores(yytext).substr(2);
     if (isBigInteger(int_str, 8)) {
         double value = calcBigInteger(int_str, 8);
-        Console::Log("Float: " + formatDouble(value));
+        Console::LexLog(yylineno, "Float: " + formatDouble(value));
+        yylval.dval = value;
+        return DNUMBER;
     }
     else {
         long long value = std::strtoll(int_str.c_str(), nullptr, 8);
-        Console::Log("Integer (octal): " + std::to_string(value));
+        Console::LexLog(yylineno, "Integer (octal): " + std::to_string(value));
+        yylval.ival = value;
+        return LNUMBER;
     }
 }
 {INT_OCT_OLD} {
     std::string int_str = stripUnderscores(yytext).substr(1);
     if (isBigInteger(int_str, 8)) {
         double value = calcBigInteger(int_str, 8);
-        Console::Log("Float: " + formatDouble(value));
+        Console::LexLog(yylineno, "Float: " + formatDouble(value));
+        yylval.dval = value;
+        return DNUMBER;
     }
     else {
         long long value = std::strtoll(int_str.c_str(), nullptr, 8);
-        Console::Log("Integer (octal): " + std::to_string(value));
+        Console::LexLog(yylineno, "Integer (octal): " + std::to_string(value));
+        yylval.ival = value;
+        return LNUMBER;
     }
 }
 {INTEGER} {
     std::string int_str = stripUnderscores(yytext);
     if (isBigInteger(int_str, 10)) {
         double value = calcBigInteger(int_str, 10);
-        Console::Log("Float: " + formatDouble(value));
+        Console::LexLog(yylineno, "Float: " + formatDouble(value));
+        yylval.dval = value;
+        return DNUMBER;
     }
     else {
         long long value = std::strtoll(int_str.c_str(), nullptr, 10);
-        Console::Log("Integer: " + std::to_string(value));
+        Console::LexLog(yylineno, "Integer: " + std::to_string(value));
+        yylval.ival = value;
+        return LNUMBER;
     }
 }
     /* число с мусорным хвостом всегда длиннее корректного числа на том же месте */
 ({NUMBER_ANY})[A-Za-z0-9_]+ {
-    Console::Error("Invalid numeric literal '" + string(yytext) + "' at line " + std::to_string(yylineno));
+    BEGIN(INITIAL);
+    Console::LexError(yylineno, "Invalid numeric literal '" + string(yytext) + "'");
+    lexerErrors++;
+    return ERROR;
 }
 
 
@@ -407,11 +452,11 @@ __(line|file|dir|function|class|method|namespace|trait)__ {
     /* ?> и конец строки в комментарий не входят - возвращаем их во вход */
 <LINE_COMMENT>"?>"|\n {
     yyless(0);
-    Console::Log("Comment (line " + std::to_string(commentBuf.getStartLine()) + "): " + commentBuf.current());
+    Console::LexLog(commentBuf.getStartLine(), "Comment (line): " + commentBuf.current());
     yy_pop_state();
 }
 <LINE_COMMENT><<EOF>> {
-    Console::Log("Comment (line " + std::to_string(commentBuf.getStartLine()) + "): " + commentBuf.current());
+    Console::LexLog(commentBuf.getStartLine(), "Comment (line): " + commentBuf.current());
     yy_pop_state();
 }
 
@@ -424,12 +469,14 @@ __(line|file|dir|function|class|method|namespace|trait)__ {
     commentBuf.append(yytext);
 }
 <COMMENT>"*/" {
-    Console::Log("Comment (block, line " + std::to_string(commentBuf.getStartLine()) + "): " + commentBuf.current());
+    Console::LexLog(commentBuf.getStartLine(), "Comment (block): " + commentBuf.current());
     yy_pop_state();
 }
 <COMMENT><<EOF>> {
-    Console::Error("Unterminated block comment starting at line " + std::to_string(commentBuf.getStartLine()));
-    yyterminate();
+    BEGIN(INITIAL);
+    Console::LexError(commentBuf.getStartLine(), "Unterminated block comment");
+    lexerErrors++;
+    return ERROR;
 }
 
 
@@ -446,33 +493,46 @@ __(line|file|dir|function|class|method|namespace|trait)__ {
     stringBuf.append(yytext);
 }
 <STRING_S>\' {
-    Console::Log("String literal (line " + std::to_string(stringBuf.getStartLine()) + "): '" + stringBuf.current() + "'");
+    Console::LexLog(stringBuf.getStartLine(), "String literal: '" + stringBuf.current() + "'");
+    yylval.str = new std::string(stringBuf.current());
     stringBuf.reset();
     yy_pop_state();
+    return CONSTANT_STRING;
 }
 <STRING_S><<EOF>> {
-    Console::Error("Unterminated single-quoted string starting at line " + std::to_string(stringBuf.getStartLine()));
-    yyterminate();
+    BEGIN(INITIAL);
+    Console::LexError(stringBuf.getStartLine(), "Unterminated single-quoted string");
+    lexerErrors++;
+    return ERROR;
 }
 
 
-    /* Строки в двойных кавычках
-       "a $x b {$y} c" -> StringStart, Fragment "a ", Variable $x, Fragment " b ",
-                          InterpolationStart, код, '}', Fragment " c", StringEnd */
+    /* Строки в двойных кавычках: без вставок это один токен CONSTANT_STRING, со вставками -
+       ( "фрагмент" . ( вставка ) . "фрагмент" ); пустой фрагмент в начале нужен, чтобы результат был строкой */
 \" {
-    Console::Log("StringStart (line " + std::to_string(yylineno) + ")");
+    Console::LexLog(yylineno, "StringStart");
     stringBuf.reset();
+    stringBuf.setStartLine(yylineno);
+    stringHasInterp.push_back(false);
     yy_push_state(STRING_D);
 }
 <STRING_D>\" {
-    if (!stringBuf.current().empty()) {
-        yyless(0);
-        Console::Log("StringFragment: \"" + stringBuf.current() + "\"");
-        stringBuf.reset();
+    bool hasInterp = stringHasInterp.back();
+    stringHasInterp.pop_back();
+    yy_pop_state();
+    if (!hasInterp) {
+        Console::LexLog(stringBuf.getStartLine(), "String literal: \"" + stringBuf.current() + "\"");
+        pushString(CONSTANT_STRING, stringBuf.current());
     } else {
-        Console::Log("StringEnd");
-        yy_pop_state();
+        if (!stringBuf.current().empty()) {
+            pushToken('.');
+            pushString(CONSTANT_STRING, stringBuf.current());
+        }
+        pushToken(')');
     }
+    Console::LexLog(yylineno, "StringEnd");
+    stringBuf.reset();
+    return popPending();
 }
 
     /* Кусок текста: раскрываем escape-последовательности */
@@ -510,110 +570,143 @@ __(line|file|dir|function|class|method|namespace|trait)__ {
     stringBuf.append(text);
 }
 
-    /* Простые вставки: $x, $x[...], $x->y, $x?->y */
-<STRING_D>{VARIABLE}/"[" {
-    if (!stringBuf.current().empty()) {
-        yyless(0);
-        Console::Log("StringFragment: \"" + stringBuf.current() + "\"");
-        stringBuf.reset();
-    } else {
-        Console::Log("Variable: " + string(yytext));
-        yy_push_state(INTERP_INDEX);
-    }
+    /* Простые вставки: $x, $x[...], $x->y, $x?->y -> . ( $x ), . ( $x [ ключ ] ), . ( $x -> y ) */
+<STRING_D>{DOLLAR_NAME}/"[" {
+    Console::LexLog(yylineno, "Variable: " + string(yytext));
+    startInterpolation(stringBuf);
+    pushToken('$');
+    pushString(ID, yytext + 1);
+    yy_push_state(INTERP_INDEX);
+    return popPending();
 }
-<STRING_D>{VARIABLE}/"->"[A-Za-z_\x80-\xff] {
-    if (!stringBuf.current().empty()) {
-        yyless(0);
-        Console::Log("StringFragment: \"" + stringBuf.current() + "\"");
-        stringBuf.reset();
-    } else {
-        Console::Log("Variable: " + string(yytext));
-        yy_push_state(INTERP_PROP);
-    }
+<STRING_D>{DOLLAR_NAME}/"->"[A-Za-z_\x80-\xff] {
+    Console::LexLog(yylineno, "Variable: " + string(yytext));
+    startInterpolation(stringBuf);
+    pushToken('$');
+    pushString(ID, yytext + 1);
+    yy_push_state(INTERP_PROP);
+    return popPending();
 }
-<STRING_D>{VARIABLE}/"?->"[A-Za-z_\x80-\xff] {
-    if (!stringBuf.current().empty()) {
-        yyless(0);
-        Console::Log("StringFragment: \"" + stringBuf.current() + "\"");
-        stringBuf.reset();
-    } else {
-        Console::Log("Variable: " + string(yytext));
-        yy_push_state(INTERP_PROP);
-    }
+<STRING_D>{DOLLAR_NAME}/"?->"[A-Za-z_\x80-\xff] {
+    Console::LexLog(yylineno, "Variable: " + string(yytext));
+    startInterpolation(stringBuf);
+    pushToken('$');
+    pushString(ID, yytext + 1);
+    yy_push_state(INTERP_PROP);
+    return popPending();
 }
-<STRING_D>{VARIABLE} {
-    if (!stringBuf.current().empty()) {
-        yyless(0);
-        Console::Log("StringFragment: \"" + stringBuf.current() + "\"");
-        stringBuf.reset();
-    } else {
-        Console::Log("Variable: " + string(yytext));
-    }
+<STRING_D>{DOLLAR_NAME} {
+    Console::LexLog(yylineno, "Variable: " + string(yytext));
+    startInterpolation(stringBuf);
+    pushToken('$');
+    pushString(ID, yytext + 1);
+    pushToken(')');
+    return popPending();
 }
 
 <INTERP_INDEX>"[" {
-    Console::Log("Separator: [");
+    Console::LexLog(yylineno, "Separator: [");
+    return '[';
 }
+    /* "$a[key]": некавыченный ключ - это строка 'key', а не константа */
 <INTERP_INDEX>{LABEL} {
-    Console::Log("Identifier: " + string(yytext));
+    Console::LexLog(yylineno, "String key: " + string(yytext));
+    yylval.str = new std::string(yytext);
+    return CONSTANT_STRING;
 }
-<INTERP_INDEX>-?{INTEGER} {
-    Console::Log("Integer: " + string(yytext));
+<INTERP_INDEX>"-" {
+    Console::LexLog(yylineno, "Operator: -");
+    return '-';
 }
-<INTERP_INDEX>{VARIABLE} {
-    Console::Log("Variable: " + string(yytext));
+<INTERP_INDEX>{INTEGER} {
+    std::string int_str = stripUnderscores(yytext);
+    if (isBigInteger(int_str, 10)) {
+        // как в PHP: слишком большое число в "$a[...]" - это строковый ключ
+        Console::LexLog(yylineno, "String key: " + string(yytext));
+        yylval.str = new std::string(yytext);
+        return CONSTANT_STRING;
+    }
+    long long value = std::strtoll(int_str.c_str(), nullptr, 10);
+    Console::LexLog(yylineno, "Integer: " + std::to_string(value));
+    yylval.ival = value;
+    return LNUMBER;
+}
+<INTERP_INDEX>{DOLLAR_NAME} {
+    Console::LexLog(yylineno, "Variable: " + string(yytext));
+    pushString(ID, yytext + 1);
+    return '$';
 }
 <INTERP_INDEX>"]" {
-    Console::Log("Separator: ]");
+    Console::LexLog(yylineno, "Separator: ]");
     yy_pop_state();
+    pushToken(']');
+    pushToken(')');
+    return popPending();
 }
 <INTERP_INDEX>(.|\n) {
-    Console::Error("Unexpected symbol '" + string(yytext) + "' in string offset at line " + std::to_string(yylineno));
-    yy_pop_state();
+    BEGIN(INITIAL);
+    Console::LexError(yylineno, "Unexpected symbol '" + string(yytext) + "' in string offset");
+    lexerErrors++;
+    return ERROR;
 }
 
 <INTERP_PROP>"->" {
-    Console::Log("Operator: ->");
+    Console::LexLog(yylineno, "Operator: ->");
+    return OBJECT_OPERATOR;
 }
 <INTERP_PROP>"?->" {
-    Console::Log("Operator: ?->");
+    Console::LexLog(yylineno, "Operator: ?->");
+    return NULLSAFE_OBJECT_OPERATOR;
 }
 <INTERP_PROP>{LABEL} {
-    Console::Log("Identifier: " + string(yytext));
+    Console::LexLog(yylineno, "Identifier: " + string(yytext));
     yy_pop_state();
+    pushString(ID, yytext);
+    pushToken(')');
+    return popPending();
 }
 
     /* Сложные вставки: дальше читаем обычный PHP-код до парной } */
+    /* {$expr} -> . ( $expr ) */
 <STRING_D>"{"/"$" {
-    if (!stringBuf.current().empty()) {
-        yyless(0);
-        Console::Log("StringFragment: \"" + stringBuf.current() + "\"");
-        stringBuf.reset();
-    } else {
-        Console::Log("InterpolationStart: {");
-        exprDepth.push_back(0);
-        yy_push_state(IN_CURLY);
-    }
+    Console::LexLog(yylineno, "InterpolationStart: {");
+    startInterpolation(stringBuf);
+    interps.push_back({0, false});
+    yy_push_state(IN_CURLY);
+    return popPending();
 }
+    /* ${имя} и ${имя[...]} - это переменная $имя */
+<STRING_D>"${"{LABEL}/[\[}] {
+    Console::LexLog(yylineno, "InterpolationStart: ${");
+    startInterpolation(stringBuf);
+    pushToken('$');
+    pushString(ID, yytext + 2);
+    interps.push_back({0, false});
+    yy_push_state(IN_CURLY);
+    return popPending();
+}
+    /* ${выражение} - переменная-переменная: парсер видит '$' '{' выражение '}' */
 <STRING_D>"${" {
-    if (!stringBuf.current().empty()) {
-        yyless(0);
-        Console::Log("StringFragment: \"" + stringBuf.current() + "\"");
-        stringBuf.reset();
-    } else {
-        Console::Log("InterpolationStart: ${");
-        exprDepth.push_back(0);
-        yy_push_state(IN_CURLY);
-    }
+    Console::LexLog(yylineno, "InterpolationStart: ${");
+    startInterpolation(stringBuf);
+    pushToken('$');
+    pushToken('{');
+    interps.push_back({0, true});
+    yy_push_state(IN_CURLY);
+    return popPending();
 }
 
 <STRING_D,INTERP_INDEX,INTERP_PROP><<EOF>> {
-    Console::Error("Unterminated double-quoted string at line " + std::to_string(yylineno));
-    yyterminate();
+    BEGIN(INITIAL);
+    Console::LexError(yylineno, "Unterminated double-quoted string");
+    lexerErrors++;
+    return ERROR;
 }
 <IN_CURLY><<EOF>> {
-    Console::Error("Unterminated {$...} interpolation at line " + std::to_string(yylineno));
-    yyterminate();
+    BEGIN(INITIAL);
+    Console::LexError(yylineno, "Unterminated {$...} interpolation");
+    lexerErrors++;
+    return ERROR;
 }
 
 
@@ -621,10 +714,59 @@ __(line|file|dir|function|class|method|namespace|trait)__ {
 [ \t\r\n]+ { }
 
 .   {
-    Console::Error("Unexpected symbol '" + string(yytext) + "' at line " + std::to_string(yylineno));
+    BEGIN(INITIAL);
+    Console::LexError(yylineno, "Unexpected symbol '" + string(yytext) + "'");
+    lexerErrors++;
+    return ERROR;
 }
 
 %%
+
+/* токен без значения - в конец очереди */
+void pushToken(int token) {
+    PendingToken pending;
+    pending.token = token;
+    pendingTokens.push_back(pending);
+}
+
+/* токен со строковым значением (CONSTANT_STRING, ID) - в конец очереди */
+void pushString(int token, const std::string& text) {
+    PendingToken pending;
+    pending.token = token;
+    pending.value.str = new std::string(text);
+    pendingTokens.push_back(pending);
+}
+
+/* достаёт первый токен очереди и кладёт его значение в yylval */
+int popPending() {
+    PendingToken pending = pendingTokens.front();
+    pendingTokens.pop_front();
+    yylval = pending.value;
+    return pending.token;
+}
+
+/* начало вставки в строке. Первая вставка открывает "(" и отдаёт накопленный фрагмент (возможно, пустой),
+   следующие присоединяются через '.'; пустые фрагменты между вставками не нужны */
+void startInterpolation(Buffer& stringBuf) {
+    if (!stringHasInterp.back()) {
+        stringHasInterp.back() = true;
+        pushToken('(');
+        pushString(CONSTANT_STRING, stringBuf.current());
+    } else if (!stringBuf.current().empty()) {
+        pushToken('.');
+        pushString(CONSTANT_STRING, stringBuf.current());
+    }
+    stringBuf.reset();
+    pushToken('.');
+    pushToken('(');
+}
+
+/* то, что видит парсер: сначала токены из очереди, затем следующее совпадение лексера */
+int yylex() {
+    int token = !pendingTokens.empty() ? popPending() : scanToken();
+    lastToken = token;
+    return token;
+}
 
 /* %.14g даёт компактную запись*/
 std::string formatDouble(double value) {

@@ -5,9 +5,14 @@
 #endif
 
 #include "core/helpers/Console.h"
+#include "core/nodes/TreePrinter.h"
 
 extern FILE* yyin;
-extern int yylex();
+extern int yyparse();
+extern int yydebug;
+extern int lexerErrors;
+extern int parserErrors;
+extern std::vector<StmtNode*>* root;
 
 int main(int argc, char* argv[]) {
 
@@ -26,9 +31,23 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    yylex();
+    yydebug = 0;
+    int result = yyparse();
 
     fclose(yyin);
 
+    if (result != 0 || lexerErrors > 0 || parserErrors > 0) {
+        fprintf(stderr, "\nCompilation failed: %d lexer error(s), %d parser error(s)\n",
+                lexerErrors, parserErrors);
+        return 1;
+    }
+    printf("Parse OK\n");
+
+    /* синтаксическое дерево - в файл ast.dot рядом с запуском */
+    if (printTreeSvg(root, "ast.svg")) {
+        printf("Syntax tree: ast.svg\n");
+    } else {
+        printf("Warning: failed to generate ast.svg (is Graphviz installed?)\n");
+    }
     return 0;
 }
