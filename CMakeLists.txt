@@ -20,6 +20,7 @@ add_executable(php_parser
         core/nodes/ExprNode.cpp
         core/nodes/StmtNode.cpp
         core/nodes/TreePrinter.cpp
+        core/semantic/Semantic.cpp
         ${FLEX_Lexer_OUTPUTS}
         ${BISON_Parser_OUTPUTS}
 )
@@ -27,6 +28,7 @@ add_executable(php_parser
 target_compile_definitions(php_parser PRIVATE
         CONSOLE_LEXER_LOG_ENABLED
         CONSOLE_PARSER_LOG_ENABLED
+        CONSOLE_SEMANTIC_LOG_ENABLED
 )
 
 target_include_directories(php_parser PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})

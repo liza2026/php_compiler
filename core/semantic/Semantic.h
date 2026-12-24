@@ -1,0 +1,28 @@
+#ifndef PHP_COMPILER_SEMANTIC_H
+#define PHP_COMPILER_SEMANTIC_H
+
+#include <string>
+#include <vector>
+#include "core/nodes/DeclNode.h"
+
+/* Семантический анализ: обход дерева после парсера */
+class Semantic {
+public:
+    bool run(std::vector<StmtNode*>* program);   // true - ошибок нет
+    int errorCount() const { return errors; }
+
+private:
+    int errors = 0;
+
+    void stmt(StmtNode* s);
+    void expr(ExprNode* e);
+    void func(FunctionNode* f);
+    void cls(ClassNode* c);
+
+    void stmtList(const std::vector<StmtNode*>& list);
+    void exprList(const std::vector<ExprNode*>& list);
+
+    void error(int line, const std::string& msg);
+};
+
+#endif //PHP_COMPILER_SEMANTIC_H

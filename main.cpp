@@ -6,6 +6,7 @@
 
 #include "core/helpers/Console.h"
 #include "core/nodes/TreePrinter.h"
+#include "core/semantic/Semantic.h"
 
 extern FILE* yyin;
 extern int yyparse();
@@ -42,6 +43,13 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     printf("Parse OK\n");
+
+    Semantic semantic;
+    if (!semantic.run(root)) {
+        fprintf(stderr, "\nCompilation failed: %d semantic error(s)\n", semantic.errorCount());
+        return 1;
+    }
+    printf("Semantic OK\n");
 
     /* синтаксическое дерево - в файл ast.dot рядом с запуском */
     if (printTreeSvg(root, "ast.svg")) {

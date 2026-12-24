@@ -20,6 +20,10 @@ public:
     static void ParserLog(const string& message);
     static void ParserError(int line, const string& message);
 
+    // Semantic messages
+    static void SemanticLog(int line, const string& message);
+    static void SemanticError(int line, const string& message);
+
     static bool HadErrors();
 
 private:

@@ -51,6 +51,21 @@ void Console::ParserError(int line, const string& message) {
          << message << endl;
 }
 
+// Semantic messages
+
+void Console::SemanticLog(int line, const string& message) {
+#ifdef CONSOLE_SEMANTIC_LOG_ENABLED
+    cout << "[SEMANTIC] Line " << line << ": "
+         << message << endl;
+#endif
+}
+
+void Console::SemanticError(int line, const string& message) {
+    hadErrors = true;
+    cout << "[SEMANTIC ERROR] Line " << line << ": "
+         << message << endl;
+}
+
 // Error state
 
 bool Console::HadErrors() {
