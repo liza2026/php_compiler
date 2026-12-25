@@ -23,6 +23,9 @@ private:
     void exprList(const std::vector<ExprNode*>& list);
 
     void error(int line, const std::string& msg);
+
+    void checkTarget(ExprNode* target);
+    void checkList(ExprNode* list);
 };
 
 #endif //PHP_COMPILER_SEMANTIC_H

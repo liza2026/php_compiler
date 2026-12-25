@@ -1,6 +1,30 @@
 #include "Semantic.h"
 #include "core/helpers/Console.h"
 
+static bool isCall(const ExprNode* e) {
+    return e->type == CallExpr || e->type == MethodCallExpr ||
+           e->type == NullsafeMethodCallExpr || e->type == StaticCallExpr;
+}
+
+/* можно ли записать значение в это выражение */
+static bool isWritable(const ExprNode* e) {
+    switch (e->type) {
+        case (VarExpr): // $a
+            return true;
+        case (VarVarExpr):  // $$a
+            return true;
+        case (PropExpr):    // $o->x
+            return true;
+        case (NullsafePropExpr):    // $o?->x
+            return false;
+        case (IndexExpr):   // x[...]
+            return isWritable(e->operands[0]) || isCall(e->operands[0]);
+        case (StaticMemberExpr):    // A::$s / A::X
+            return isWritable(e->operands[1]);
+        default: return false;
+    }
+}
+
 bool Semantic::run(std::vector<StmtNode*>* program) {
     if (!program) return true;
     stmtList(*program);
@@ -33,6 +57,18 @@ void Semantic::stmt(StmtNode* s) {
 void Semantic::expr(ExprNode* e) {
     if (!e) return;
     Console::SemanticLog(e->line, "expr: " + exprTypeName(e->type));
+    /* эти типы идут в enum подряд */
+    bool isAssign = e->type >= AssignExpr && e->type <= CoalesceAssignExpr;
+    bool isIncDec = e->type >= PreIncExpr && e->type <= PostDecExpr;
+
+    if (isAssign || isIncDec) checkTarget(e->operands[0]);
+    if (e->type == ListAssignExpr) checkList(e->operands[0]);
+    if (e->type == AssignRefExpr) {
+        checkTarget(e->operands[0]);
+        ExprNode* source = e->operands[1];
+        if (!isCall(source) && !isWritable(source))
+            error(e->line, "справа от =& должна быть переменная или вызов");
+    }
     exprList(e->operands);
 }
 
@@ -50,6 +86,28 @@ void Semantic::cls(ClassNode* c) {
         for (VarDeclNode* v : m->vars) expr(v->value);
         func(m->method);
     }
+}
+
+void Semantic::checkTarget(ExprNode* target) {
+    if (target->parenthesized)
+        error(target->line, "нельзя присваивать в выражение в скобках");
+    else if (target->type == VarExpr && target->name == "this")
+        error(target->line, "нельзя присваивать в $this");
+    else if (!isWritable(target))
+        error(target->line, "нельзя записать значение в \"" + exprTypeName(target->type) + "\"");
+}
+
+void Semantic::checkList(ExprNode* list) {
+    bool empty = true;
+    for (ExprNode* item : list->operands) {
+        if (!item) continue;                                         // пропуск: [, $b]
+        empty = false;
+        if (item->type == ArrayPairExpr) item = item->operands[1];   // 'k' => $v
+        if (item->type == RefExpr) item = item->operands[0];         // &$v
+        if (item->type == ListExpr) checkList(item);                 // [[$a], $b]
+        else checkTarget(item);
+    }
+    if (empty) error(list->line, "пустой список слева от =");
 }
 
 void Semantic::stmtList(const std::vector<StmtNode*>& list) {
