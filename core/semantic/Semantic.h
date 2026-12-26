@@ -13,6 +13,7 @@ public:
 
 private:
     int errors = 0;
+    int loops = 0;
 
     void stmt(StmtNode* s);
     void expr(ExprNode* e);
@@ -26,6 +27,7 @@ private:
 
     void checkTarget(ExprNode* target);
     void checkList(ExprNode* list);
+    void checkJump(StmtNode* s);
 };
 
 #endif //PHP_COMPILER_SEMANTIC_H

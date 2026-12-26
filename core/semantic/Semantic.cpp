@@ -35,6 +35,11 @@ void Semantic::stmt(StmtNode* s) {
     if (!s) return;
     Console::SemanticLog(s->line, "stmt: " + stmtTypeName(s->type));
 
+    /* вход в цикл */
+    bool isLoop = s->type == WhileStmt || s->type == DoWhileStmt || s->type == ForStmt ||
+              s->type == ForeachStmt || s->type == SwitchStmt;
+    if (isLoop) loops++;
+
     /* у каждого вида оператора заполнены только свои поля, пустые пропускаются */
     expr(s->expr);
     exprList(s->exprList);
@@ -52,6 +57,10 @@ void Semantic::stmt(StmtNode* s) {
     stmt(s->finallyBody);
     func(s->function);
     cls(s->classDecl);
+    if (s->type == BreakStmt || s->type == ContinueStmt) checkJump(s);
+
+    /* выход из цикла после обработки тела */
+    if (isLoop) loops--;
 }
 
 void Semantic::expr(ExprNode* e) {
@@ -108,6 +117,19 @@ void Semantic::checkList(ExprNode* list) {
         else checkTarget(item);
     }
     if (empty) error(list->line, "пустой список слева от =");
+}
+
+void Semantic::checkJump(StmtNode* s) {
+    ExprNode* level = s->expr;                      // nullptr, если числа нет
+    std::string name = stmtTypeName(s->type);       // "break" или "continue"
+
+    if (level && (level->type != IntExpr || level->intValue <= 0)) {
+        error(s->line, name + ": уровень должен быть целым положительным числом");
+    } else if (loops == 0) {
+        error(s->line, name + " вне цикла");
+    } else if (level && loops < level->intValue) {
+        error(s->line, name + ": нет столько вложенных циклов");
+    }
 }
 
 void Semantic::stmtList(const std::vector<StmtNode*>& list) {
