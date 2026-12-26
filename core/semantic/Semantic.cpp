@@ -40,6 +40,11 @@ void Semantic::stmt(StmtNode* s) {
               s->type == ForeachStmt || s->type == SwitchStmt;
     if (isLoop) loops++;
 
+    /* try без catch и finally - нужен хотя бы один из них */
+    if (s->type == TryStmt && s->catches.empty() && !s->finallyBody) {
+        error(s->line, "try без catch и finally");
+    }
+
     /* у каждого вида оператора заполнены только свои поля, пустые пропускаются */
     expr(s->expr);
     exprList(s->exprList);
