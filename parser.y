@@ -1,5 +1,6 @@
 %define parse.error verbose
 %define parse.trace
+%locations
 
 %code requires {
     #include <string>
@@ -84,7 +85,7 @@ void yyerror(const char* msg);
 
 /* Нетерминалы */
 %type <stmtList>    program stmt_list else_if_stmts alt_else_if_stmts case_list catch_list_e
-%type <stmt>        top_stmt stmt block
+%type <stmt>        top_stmt stmt block simple_stmt
 %type <expr>        expr expr_e variable array_item
 %type <exprList>    expr_list array_items_opt array_item_list for_exprs foreach_array_items argument_list
 %type <paramList>   parameter_list_e parameter_list
@@ -153,14 +154,17 @@ top_stmt
     | FUNCTION is_reference ID '(' parameter_list_e ')' return_type block {
           Console::ParserLog("top_stmt (FUNCTION is_reference ID parameter_list_e return_type block)");
           $$ = StmtNode::createFunctionDecl(FunctionNode::create($2, $3, $5, $7, $8));
+          $$->line = $$->function->line = @1.first_line;
       }
     | modifiers_e CLASS ID '{' class_member_list '}' {
           Console::ParserLog("top_stmt (modifiers_e CLASS ID class_member_list)");
           $$ = StmtNode::createClassDecl(ClassNode::create($1, $3, nullptr, $5));
+          $$->line = $$->classDecl->line = @2.first_line;
       }
     | modifiers_e CLASS ID EXTENDS ID '{' class_member_list '}' {
           Console::ParserLog("top_stmt (modifiers_e CLASS ID EXTENDS ID class_member_list)");
           $$ = StmtNode::createClassDecl(ClassNode::create($1, $3, $5, $7));
+          $$->line = $$->classDecl->line = @2.first_line;
       }
     ;
 
@@ -176,7 +180,15 @@ stmt_list
       }
     ;
 
+/* любой оператор: запоминаем строку, на которой он начался */
 stmt
+    : simple_stmt {
+          $$ = $1;
+          if ($$) $$->line = @1.first_line;
+      }
+    ;
+
+simple_stmt
     : ';' {
           Console::ParserLog("stmt (;)");
           $$ = StmtNode::createEmpty();
@@ -997,10 +1009,12 @@ class_member_list
     | class_member_list modifiers_e FUNCTION is_reference identifier '(' parameter_list_e ')' return_type block {
           Console::ParserLog("class_member_list (class_member_list modifiers_e FUNCTION is_reference identifier parameter_list_e return_type block)");
           $$ = addToList($1, ClassMemberNode::createMethod($2, $4, $5, $7, $9, $10));
+          $$->back()->method->line = @3.first_line;
       }
     | class_member_list modifiers_e FUNCTION is_reference identifier '(' parameter_list_e ')' return_type ';' {
           Console::ParserLog("class_member_list (class_member_list modifiers_e FUNCTION is_reference identifier parameter_list_e return_type ;)");
           $$ = addToList($1, ClassMemberNode::createMethod($2, $4, $5, $7, $9, nullptr));
+          $$->back()->method->line = @3.first_line;
       }
     ;
 

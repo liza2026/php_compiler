@@ -21,6 +21,9 @@
     #include "parser.tab.hpp"
     using std::string;
 
+    /* выполняется перед действием каждого правила: запоминаем строку токена */
+    #define YY_USER_ACTION yylloc.first_line = yylloc.last_line = yylineno;
+
     /* Flex-функция сканирует один токен, а yylex (в конце файла) сначала отдаёт токены из очереди:
        одно совпадение может породить несколько токенов (строка с вставками - это ( "a" . ($x) . "b" )) */
     #define YY_DECL int scanToken()
