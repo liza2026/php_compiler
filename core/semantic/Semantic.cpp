@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "Semantic.h"
 #include "core/helpers/Console.h"
 
@@ -83,13 +84,48 @@ void Semantic::expr(ExprNode* e) {
         if (!isCall(source) && !isWritable(source))
             error(e->line, "справа от =& должна быть переменная или вызов");
     }
+    if (e->type == ArrayExpr) {
+        for (ExprNode* item : e->operands) {
+            if (!item) {
+                error(e->line, "пустой элемент в массиве");
+                break;
+            }
+        }
+    }
     exprList(e->operands);
 }
 
 void Semantic::func(FunctionNode* f) {
     if (!f) return;
     Console::SemanticLog(f->line, "function: " + f->name);
-    for (ParamNode* p : f->params) expr(p->defaultValue);
+    bool hasDefaultValue = false;
+    bool hasVariadic = false;
+    std::vector<std::string> names;
+    for (ParamNode* p : f->params) {
+        /* ... не у последнего параметра */
+        if (p->variadic && !hasVariadic) {
+            hasVariadic = true;
+        } else if (hasVariadic) {
+            error(p->line, "параметр \"" + p->name + "\" стоит после параметра с ..., а тот должен быть последним");
+        }
+        /* обязательный после параметра со значением по умолчанию */
+        if (p->defaultValue && !hasDefaultValue) {
+            hasDefaultValue = true;
+        } else if (hasDefaultValue && !p->defaultValue && !p->variadic) {
+            error(p->line, "обязательный параметр \"" + p->name + "\" стоит после необязательного");
+        }
+        /* повторное имя */
+        if (std::find(names.begin(), names.end(), p->name) == names.end()) {
+            names.push_back(p->name);
+        } else {
+            error(p->line, "параметр \"" + p->name + "\" объявлен повторно");
+        }
+        /* параметр $this */
+        if (p->name == "this") {
+            error(p->line, "$this нельзя использовать как имя параметра");
+        }
+        expr(p->defaultValue);
+    }
     stmt(f->body);
 }
 

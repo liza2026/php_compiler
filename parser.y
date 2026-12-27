@@ -251,7 +251,7 @@ simple_stmt
       }
     | FOREACH '(' expr AS '[' foreach_array_items ']' ')' stmt {
           Console::ParserLog("stmt (FOREACH expr AS foreach_array_items stmt)");
-          $$ = StmtNode::createForeach($3, nullptr, ExprNode::createArray($6), $9);
+          $$ = StmtNode::createForeach($3, nullptr, ExprNode::createPattern($6), $9);
       }
     | FOREACH '(' expr AS '$' ID DOUBLE_ARROW is_reference '$' ID ')' stmt {
           Console::ParserLog("stmt (FOREACH expr AS $ ID DOUBLE_ARROW is_reference $ ID stmt)");
@@ -267,7 +267,7 @@ simple_stmt
       }
     | FOREACH '(' expr AS '[' foreach_array_items ']' ')' ':' stmt_list ENDFOREACH ';' {
           Console::ParserLog("stmt (FOREACH expr AS foreach_array_items stmt_list ENDFOREACH)");
-          $$ = StmtNode::createForeach($3, nullptr, ExprNode::createArray($6), StmtNode::createBlock($10));
+          $$ = StmtNode::createForeach($3, nullptr, ExprNode::createPattern($6), StmtNode::createBlock($10));
       }
     | FOREACH '(' expr AS '$' ID DOUBLE_ARROW is_reference '$' ID ')' ':' stmt_list ENDFOREACH ';' {
           Console::ParserLog("stmt (FOREACH expr AS $ ID DOUBLE_ARROW is_reference $ ID stmt_list ENDFOREACH)");
