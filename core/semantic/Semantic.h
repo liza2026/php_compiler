@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include "core/nodes/DeclNode.h"
+#include <map>
 
 /* Семантический анализ: обход дерева после парсера */
 class Semantic {
@@ -14,6 +15,10 @@ public:
 private:
     int errors = 0;
     int loops = 0;
+    std::map<std::string, FunctionNode*> functions;   // ключ - имя в нижнем регистре
+    std::map<std::string, ClassNode*> classes;
+
+    void collect(const std::vector<StmtNode*>& program);
 
     void stmt(StmtNode* s);
     void expr(ExprNode* e);

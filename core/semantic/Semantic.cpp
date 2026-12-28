@@ -1,6 +1,7 @@
 #include <algorithm>
 #include "Semantic.h"
 #include "core/helpers/Console.h"
+#include <cctype>
 
 static bool isCall(const ExprNode* e) {
     return e->type == CallExpr || e->type == MethodCallExpr ||
@@ -26,10 +27,49 @@ static bool isWritable(const ExprNode* e) {
     }
 }
 
+static std::string lower(const std::string& s) {
+    std::string result = s;
+    for (char& c : result) {
+        c = std::tolower(static_cast<unsigned char>(c));
+    }
+    return result;
+}
+
 bool Semantic::run(std::vector<StmtNode*>* program) {
     if (!program) return true;
+    collect(*program);      // сначала таблицы, потом проверки
     stmtList(*program);
     return errors == 0;
+}
+
+void Semantic::collect(const std::vector<StmtNode *> &program) {
+    for (StmtNode* s : program) {
+        /* если это функция... */
+        if (s->type == FunctionDeclStmt) {
+            std::string key = lower(s->function->name);
+            /* ...и в таблице нет её имени */
+            if (!functions.count(key)) {
+                functions[key] = s->function;
+                Console::SemanticLog(s->line, "в таблицу функций: " + s->function->name);
+            } else {    /* иначе ошибка */
+                error(s->line, "функция " + s->function->name + " уже объявлена в строке " +
+                               std::to_string(functions[key]->line));
+            }
+        }
+
+        /* если это класс */
+        if (s->type == ClassDeclStmt) {
+            std::string key = lower(s->classDecl->name);
+            /* и его имени нет в таблице */
+            if (!classes.count(key)) {
+                classes[key] = s->classDecl;
+                Console::SemanticLog(s->line, "в таблицу классов: " + s->classDecl->name);
+            } else {    /* иначе ошибка */
+                error(s->line, "класс " + s->classDecl->name + " уже объявлен в строке " +
+                               std::to_string(classes[key]->line));
+            }
+        }
+    }
 }
 
 void Semantic::stmt(StmtNode* s) {
@@ -164,7 +204,7 @@ void Semantic::cls(ClassNode* c) {
             if (!method->body) {
                 error(method->line, "у метода " + method->name + " нет тела");
             }
-            func(method, method->name == "__construct");
+            func(method, lower(method->name) == "__construct");
         } else {
             /* свойство или константа: m->method здесь nullptr */
             checkModifiers(m->modifiers, m->line);
