@@ -62,11 +62,65 @@ void Semantic::collect(const std::vector<StmtNode *> &program) {
             std::string key = lower(s->classDecl->name);
             /* и его имени нет в таблице */
             if (!classes.count(key)) {
-                classes[key] = s->classDecl;
+                classes[key].node = s->classDecl;
                 Console::SemanticLog(s->line, "в таблицу классов: " + s->classDecl->name);
+                collectMembers(classes[key]);
             } else {    /* иначе ошибка */
                 error(s->line, "класс " + s->classDecl->name + " уже объявлен в строке " +
-                               std::to_string(classes[key]->line));
+                               std::to_string(classes[key].node->line));
+            }
+        }
+    }
+}
+
+/* если модификатор доступа не указан, то это public */
+static int withAccess(int mods) {
+    if (!(mods & (ModPublic | ModProtected | ModPrivate))) mods |= ModPublic;
+    return mods;
+}
+
+void Semantic::addMember(std::map<std::string, MemberInfo>& table, const std::string& name,
+                         const MemberInfo& member, const std::string& what) {
+    if (table.count(name)) {
+        error(member.line, what + " " + name + " уже есть в классе, первое объявление в строке " +
+                           std::to_string(table[name].line));
+        return;
+    }
+    table[name] = member;
+    Console::SemanticLog(member.line, "в таблицу класса добавлено: " + what + " " + name);
+}
+
+void Semantic::collectMembers(ClassInfo& info) {
+    for (ClassMemberNode* m : info.node->members) {
+        if (m->type == MethodMember) {
+            FunctionNode* method = m->method;
+            method->modifiers = withAccess(method->modifiers);
+
+            std::string key = lower(method->name);
+            if (info.methods.count(key)) {
+                error(method->line, "метод " + method->name + " уже есть в классе, первое объявление в строке " +
+                                    std::to_string(info.methods[key]->line));
+            } else {
+                info.methods[key] = method;
+                Console::SemanticLog(method->line, "в таблицу класса добавлено: метод " + method->name);
+            }
+
+            /* параметры конструктора с модификатором - это свойства */
+            if (key == "__construct") {
+                for (ParamNode* p : method->params) {
+                    if (p->modifiers) {
+                        addMember(info.fields, p->name,
+                                  {withAccess(p->modifiers), p->line, p->defaultValue}, "свойство");
+                    }
+                }
+            }
+        } else {
+            m->modifiers = withAccess(m->modifiers);
+            bool isConst = m->type == ConstMember;
+            for (VarDeclNode* v : m->vars) {
+                /* строку берём у члена класса: value может быть nullptr */
+                addMember(isConst ? info.constants : info.fields, v->name,
+                          {m->modifiers, m->line, v->value}, isConst ? "константа" : "свойство");
             }
         }
     }

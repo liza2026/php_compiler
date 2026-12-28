@@ -5,6 +5,7 @@
 #include <vector>
 #include "core/nodes/DeclNode.h"
 #include <map>
+#include "core/semantic/ClassInfo.h"
 
 /* Семантический анализ: обход дерева после парсера */
 class Semantic {
@@ -16,9 +17,13 @@ private:
     int errors = 0;
     int loops = 0;
     std::map<std::string, FunctionNode*> functions;   // ключ - имя в нижнем регистре
-    std::map<std::string, ClassNode*> classes;
+    std::map<std::string, ClassInfo> classes;
 
     void collect(const std::vector<StmtNode*>& program);
+    void collectMembers(ClassInfo& info);
+
+    void addMember(std::map<std::string, MemberInfo>& table, const std::string& name,
+               const MemberInfo& member, const std::string& what);
 
     void stmt(StmtNode* s);
     void expr(ExprNode* e);
