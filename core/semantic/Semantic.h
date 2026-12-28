@@ -17,7 +17,7 @@ private:
 
     void stmt(StmtNode* s);
     void expr(ExprNode* e);
-    void func(FunctionNode* f);
+    void func(FunctionNode* f, bool isCtor = false);
     void cls(ClassNode* c);
 
     void stmtList(const std::vector<StmtNode*>& list);
@@ -28,6 +28,7 @@ private:
     void checkTarget(ExprNode* target);
     void checkList(ExprNode* list);
     void checkJump(StmtNode* s);
+    void checkModifiers(int mods, int line);
 };
 
 #endif //PHP_COMPILER_SEMANTIC_H

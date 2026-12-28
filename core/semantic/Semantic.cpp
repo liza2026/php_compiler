@@ -72,6 +72,7 @@ void Semantic::stmt(StmtNode* s) {
 void Semantic::expr(ExprNode* e) {
     if (!e) return;
     Console::SemanticLog(e->line, "expr: " + exprTypeName(e->type));
+
     /* эти типы идут в enum подряд */
     bool isAssign = e->type >= AssignExpr && e->type <= CoalesceAssignExpr;
     bool isIncDec = e->type >= PreIncExpr && e->type <= PostDecExpr;
@@ -92,38 +93,56 @@ void Semantic::expr(ExprNode* e) {
             }
         }
     }
+
     exprList(e->operands);
 }
 
-void Semantic::func(FunctionNode* f) {
+void Semantic::func(FunctionNode* f, bool isCtor) {
     if (!f) return;
     Console::SemanticLog(f->line, "function: " + f->name);
+
     bool hasDefaultValue = false;
     bool hasVariadic = false;
     std::vector<std::string> names;
+
     for (ParamNode* p : f->params) {
         /* ... не у последнего параметра */
         if (p->variadic && !hasVariadic) {
             hasVariadic = true;
         } else if (hasVariadic) {
-            error(p->line, "параметр \"" + p->name + "\" стоит после параметра с ..., а тот должен быть последним");
+            error(p->line, "параметр $" + p->name + " стоит после параметра с ..., а тот должен быть последним");
         }
+
         /* обязательный после параметра со значением по умолчанию */
         if (p->defaultValue && !hasDefaultValue) {
             hasDefaultValue = true;
         } else if (hasDefaultValue && !p->defaultValue && !p->variadic) {
-            error(p->line, "обязательный параметр \"" + p->name + "\" стоит после необязательного");
+            error(p->line, "обязательный параметр $" + p->name + " стоит после необязательного");
         }
+
         /* повторное имя */
         if (std::find(names.begin(), names.end(), p->name) == names.end()) {
             names.push_back(p->name);
         } else {
-            error(p->line, "параметр \"" + p->name + "\" объявлен повторно");
+            error(p->line, "параметр $" + p->name + " объявлен повторно");
         }
+
         /* параметр $this */
         if (p->name == "this") {
             error(p->line, "$this нельзя использовать как имя параметра");
         }
+
+        /* параметр с модификатором объявляет свойство класса */
+        if (p->modifiers) {
+            checkModifiers(p->modifiers, p->line);
+            if (!isCtor)
+                error(p->line, "модификатор у параметра $" + p->name + " разрешён только в конструкторе");
+            if (p->modifiers & ModStatic)
+                error(p->line, "параметр $" + p->name + " не может быть static");
+            if (p->variadic)
+                error(p->line, "параметр с ... ($" + p->name + ") не может объявлять свойство");
+        }
+
         expr(p->defaultValue);
     }
     stmt(f->body);
@@ -132,9 +151,28 @@ void Semantic::func(FunctionNode* f) {
 void Semantic::cls(ClassNode* c) {
     if (!c) return;
     Console::SemanticLog(c->line, "class: " + c->name);
+
+    if (c->modifiers) {
+        error(c->line, "у класса " + c->name + " не может быть модификаторов");
+    }
+
     for (ClassMemberNode* m : c->members) {
-        for (VarDeclNode* v : m->vars) expr(v->value);
-        func(m->method);
+        if (m->type == MethodMember) {
+            /* у метода данные лежат в m->method */
+            FunctionNode* method = m->method;
+            checkModifiers(method->modifiers, method->line);
+            if (!method->body) {
+                error(method->line, "у метода " + method->name + " нет тела");
+            }
+            func(method, method->name == "__construct");
+        } else {
+            /* свойство или константа: m->method здесь nullptr */
+            checkModifiers(m->modifiers, m->line);
+            if (m->type == ConstMember && (m->modifiers & ModStatic)) {
+                error(m->line, "константа класса не может быть static");
+            }
+            for (VarDeclNode* v : m->vars) expr(v->value);
+        }
     }
 }
 
@@ -170,6 +208,21 @@ void Semantic::checkJump(StmtNode* s) {
         error(s->line, name + " вне цикла");
     } else if (level && loops < level->intValue) {
         error(s->line, name + ": нет столько вложенных циклов");
+    }
+}
+
+void Semantic::checkModifiers(int mods, int line) {
+    /* считаем, сколько битов доступа установлено */
+    int access = 0;
+    if (mods & ModPublic) access++;
+    if (mods & ModProtected) access++;
+    if (mods & ModPrivate) access++;
+
+    if (access > 1) {
+        error(line, "указано несколько модификаторов доступа");
+    }
+    else if (mods & ModRepeated) {
+        error(line, "модификатор указан дважды");
     }
 }
 

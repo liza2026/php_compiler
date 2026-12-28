@@ -12,7 +12,8 @@ enum Modifier {
     ModPublic    = 1,
     ModProtected = 2,
     ModPrivate   = 4,
-    ModStatic    = 8
+    ModStatic    = 8,
+    ModRepeated = 16
 };
 
 std::string modifiersToString(int modifiers);
@@ -81,6 +82,7 @@ public:
     TypeNode* varType = nullptr;
     std::vector<VarDeclNode*> vars;
     FunctionNode* method = nullptr;
+    int line = 0;
 
     static ClassMemberNode* createProperty(int modifiers, TypeNode* type, std::vector<VarDeclNode*>* vars);
     static ClassMemberNode* createConst(int modifiers, std::vector<VarDeclNode*>* consts);

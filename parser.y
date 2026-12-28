@@ -997,14 +997,17 @@ class_member_list
     | class_member_list member_modifiers type_e property_list ';' {
           Console::ParserLog("class_member_list (class_member_list member_modifiers type_e property_list ;)");
           $$ = addToList($1, ClassMemberNode::createProperty($2, $3, $4));
+          $$->back()->line = @2.first_line;
       }
     | class_member_list VAR type_e property_list ';' {
           Console::ParserLog("class_member_list (class_member_list VAR type_e property_list ;)");
           $$ = addToList($1, ClassMemberNode::createProperty(ModPublic, $3, $4));
+          $$->back()->line = @2.first_line;
       }
     | class_member_list modifiers_e CONST const_list ';' {
           Console::ParserLog("class_member_list (class_member_list modifiers_e CONST const_list ;)");
           $$ = addToList($1, ClassMemberNode::createConst($2, $4));
+          $$->back()->line = @3.first_line;
       }
     | class_member_list modifiers_e FUNCTION is_reference identifier '(' parameter_list_e ')' return_type block {
           Console::ParserLog("class_member_list (class_member_list modifiers_e FUNCTION is_reference identifier parameter_list_e return_type block)");
@@ -1249,6 +1252,7 @@ member_modifiers
     | member_modifiers member_modifier {
           Console::ParserLog("member_modifiers (member_modifiers member_modifier)");
           $$ = $1 | $2;
+          if ($1 & $2) $$ |= ModRepeated;
       }
     ;
 
