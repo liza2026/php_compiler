@@ -44,7 +44,9 @@ static bool isBuiltinClass(const std::string& key) {
 bool Semantic::run(std::vector<StmtNode*>* program) {
     if (!program) return true;
     collect(*program);      // сначала таблицы, потом проверки
+    int before = errors;
     checkInheritance();
+    if (errors == before) checkOverrides();   // при цикле обход родителей не закончится
     stmtList(*program);
     return errors == 0;
 }
@@ -163,6 +165,67 @@ void Semantic::checkInheritance() {
             p = lower(parentName);
         }
     }
+}
+
+/* родитель из таблицы; nullptr, если его нет или он встроенный */
+const ClassInfo* Semantic::parentOf(const ClassInfo& info) const {
+    auto found = classes.find(lower(info.node->parent));
+    return found == classes.end() ? nullptr : &found->second;
+}
+
+void Semantic::checkOverrides() {
+    for (const auto& [className, info] : classes) {
+        const std::string prefix = info.node->name + "::";
+
+        /* свойства */
+        for (const auto& [name, field] : info.fields) {
+            for (const ClassInfo* p = parentOf(info); p; p = parentOf(*p)) {
+                auto found = p->fields.find(name);
+                if (found != p->fields.end()) {
+                    checkOverride(field.modifiers, found->second.modifiers, field.line,
+                                  "свойство " + prefix + "$" + name);
+                    break;          // нужен только ближайший предок
+                }
+            }
+        }
+
+        /* константы */
+        for (const auto& [name, constant] : info.constants) {
+            for (const ClassInfo* p = parentOf(info); p; p = parentOf(*p)) {
+                auto found = p->constants.find(name);
+                if (found != p->constants.end()) {
+                    checkOverride(constant.modifiers, found->second.modifiers, constant.line,
+                                  "константа " + prefix + name);
+                    break;
+                }
+            }
+        }
+
+        /* методы */
+        for (const auto& [name, method] : info.methods) {
+            if (name == "__construct") continue;     // конструктору можно сужать доступ
+            for (const ClassInfo* p = parentOf(info); p; p = parentOf(*p)) {
+                auto found = p->methods.find(name);
+                if (found != p->methods.end()) {
+                    checkOverride(method->modifiers, found->second->modifiers, method->line,
+                                  "метод " + prefix + method->name + "()");
+                    break;
+                }
+            }
+        }
+    }
+}
+
+void Semantic::checkOverride(int mods, int parentMods, int line, const std::string& what) {
+    if (parentMods & ModPrivate) return;             // private не наследуется
+
+    const int access = ModPublic | ModProtected | ModPrivate;
+    /* public = 1, protected = 2, private = 4: больше число - строже доступ */
+    if ((mods & access) > (parentMods & access))
+        error(line, what + ": доступ не может быть строже, чем у родителя");
+
+    if ((mods & ModStatic) != (parentMods & ModStatic))
+        error(line, what + ": static должен совпадать с родительским");
 }
 
 void Semantic::stmt(StmtNode* s) {
