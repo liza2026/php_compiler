@@ -1,4 +1,5 @@
 <?php // OK: методы с телом и без модификаторов, конструктор и деструктор, static
+class A {}
 class B extends A {
     private static ?int $count = null;
     function run() {}

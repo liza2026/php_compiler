@@ -2,6 +2,7 @@
 #include "Semantic.h"
 #include "core/helpers/Console.h"
 #include <cctype>
+#include <set>
 
 static bool isCall(const ExprNode* e) {
     return e->type == CallExpr || e->type == MethodCallExpr ||
@@ -35,9 +36,15 @@ static std::string lower(const std::string& s) {
     return result;
 }
 
+/* классы, которые есть в PHP без объявления */
+static bool isBuiltinClass(const std::string& key) {
+    return key == "exception";
+}
+
 bool Semantic::run(std::vector<StmtNode*>* program) {
     if (!program) return true;
     collect(*program);      // сначала таблицы, потом проверки
+    checkInheritance();
     stmtList(*program);
     return errors == 0;
 }
@@ -59,9 +66,13 @@ void Semantic::collect(const std::vector<StmtNode *> &program) {
 
         /* если это класс */
         if (s->type == ClassDeclStmt) {
+            /* объявить класс со встроенным именем - ошибка */
             std::string key = lower(s->classDecl->name);
+            if (isBuiltinClass(key)) {
+                error(s->line, "класс " + s->classDecl->name + " уже объявлен в php");
+            }
             /* и его имени нет в таблице */
-            if (!classes.count(key)) {
+            else if (!classes.count(key)) {
                 classes[key].node = s->classDecl;
                 Console::SemanticLog(s->line, "в таблицу классов: " + s->classDecl->name);
                 collectMembers(classes[key]);
@@ -122,6 +133,34 @@ void Semantic::collectMembers(ClassInfo& info) {
                 addMember(isConst ? info.constants : info.fields, v->name,
                           {m->modifiers, m->line, v->value}, isConst ? "константа" : "свойство");
             }
+        }
+    }
+}
+
+void Semantic::checkInheritance() {
+    for (const auto& [name, info] : classes) {
+        ClassNode* node = info.node;
+        if (node->parent.empty()) continue;
+
+        std::string p = lower(node->parent);          // ключи в таблице - в нижнем регистре
+        if (!classes.count(p) && !isBuiltinClass(p)) {
+            error(node->line, "класс " + node->name + " наследует необъявленный класс " + node->parent);
+            continue;
+        }
+
+        std::set<std::string> visited;                   // где уже были
+        std::string chain = node->name;               // цепочка для сообщения
+        std::string parentName = node->parent;        // имя, как написано в программе
+
+        /* идти вверх, пока родитель есть в таблице и мы в нём ещё не были */
+        while (classes.count(p) && visited.insert(p).second) {
+            chain += " -> " + parentName;
+            if (p == name) {
+                error(node->line, "циклическое наследование: " + chain);
+                break;
+            }
+            parentName = classes.at(p).node->parent;  // пусто, если extends нет
+            p = lower(parentName);
         }
     }
 }

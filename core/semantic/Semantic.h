@@ -39,6 +39,7 @@ private:
     void checkList(ExprNode* list);
     void checkJump(StmtNode* s);
     void checkModifiers(int mods, int line);
+    void checkInheritance();
 };
 
 #endif //PHP_COMPILER_SEMANTIC_H
