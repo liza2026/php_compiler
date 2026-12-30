@@ -28,6 +28,45 @@ static bool isWritable(const ExprNode* e) {
     }
 }
 
+/* можно ли вычислить выражение без выполнения программы;*/
+static bool isConstant(const ExprNode* e, bool allowNew) {
+    if (!e) return true;
+
+    switch (e->type) {
+        /* листья*/
+        case IntExpr: case FloatExpr: case StringExpr: case BoolExpr: case NullExpr:
+        case ConstExpr: case NameExpr: case SelfExpr: case ParentExpr:
+            return true;
+
+        /* сначала своё условие, потом дети */
+        case StaticMemberExpr:      // A::X
+            if (e->operands[0]->type == StaticExpr) return false;   // static::X
+            if (e->operands[1]->type != NameExpr) return false;     // A::$s
+            break;
+
+        case NewExpr:               // new Foo(...)
+            if (!allowNew) return false;
+            if (e->operands[0]->type == StaticExpr || e->operands[0]->type == VarExpr) return false;
+            break;
+
+        /* сами по себе разрешены, всё решают дети */
+        case ArrayExpr: case ArrayPairExpr: case SpreadExpr: case IndexExpr: case NamedArgExpr:
+        case UMinusExpr: case UPlusExpr: case NotExpr: case BitNotExpr: case TernaryExpr:
+            break;
+
+        /* бинарные операции можно, всё остальное нельзя */
+        default:
+            if (e->type >= PlusExpr && e->type <= CoalesceExpr) break;
+            return false;
+    }
+
+    /* проверяем детей */
+    for (const ExprNode* child : e->operands) {
+        if (!isConstant(child, allowNew)) return false;
+    }
+    return true;
+}
+
 static std::string lower(const std::string& s) {
     std::string result = s;
     for (char& c : result) {
@@ -364,6 +403,9 @@ void Semantic::func(FunctionNode* f, bool isCtor) {
         }
 
         expr(p->defaultValue);
+        if (!isConstant(p->defaultValue, true)) {
+            error(p->line, "значение по умолчанию у $" + p->name + " не является константным выражением");
+        }
     }
     stmt(f->body);
 }
@@ -394,7 +436,12 @@ void Semantic::cls(ClassNode* c) {
             if (m->type == ConstMember && (m->modifiers & ModStatic)) {
                 error(m->line, "константа класса не может быть static");
             }
-            for (VarDeclNode* v : m->vars) expr(v->value);
+            for (VarDeclNode* v : m->vars) {
+                expr(v->value);
+                if (!isConstant(v->value, false)) {
+                    error(m->line, "значение " + v->name + " не является константным выражением");
+                }
+            }
         }
     }
     currentClass = nullptr;
