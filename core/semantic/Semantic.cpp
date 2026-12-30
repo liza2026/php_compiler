@@ -290,6 +290,30 @@ void Semantic::expr(ExprNode* e) {
         }
     }
 
+    if (e->type == VarExpr && e->name == "this") {
+        if (!currentClass) {
+            error(e->line, "$this нельзя использовать вне класса");
+        }
+        else if (!hasThis) {
+            error(e->line, "$this недоступен: здесь нет объекта");
+        }
+    }
+
+    if (e->type == SelfExpr || e->type == StaticExpr) {
+        if (!currentClass) {
+            error(e->line, exprTypeName(e->type) + " нельзя использовать вне класса");
+        }
+    }
+
+    if (e->type == ParentExpr) {
+        if (!currentClass) {
+            error(e->line, exprTypeName(e->type) + " нельзя использовать вне класса");
+        }
+        else if (currentClass->parent.empty()) {
+            error(e->line, "parent нельзя использовать: у класса " + currentClass->name + " нет родителя");
+        }
+    }
+
     exprList(e->operands);
 }
 
@@ -346,6 +370,7 @@ void Semantic::func(FunctionNode* f, bool isCtor) {
 
 void Semantic::cls(ClassNode* c) {
     if (!c) return;
+    currentClass = c;
     Console::SemanticLog(c->line, "class: " + c->name);
 
     if (c->modifiers) {
@@ -360,7 +385,9 @@ void Semantic::cls(ClassNode* c) {
             if (!method->body) {
                 error(method->line, "у метода " + method->name + " нет тела");
             }
+            hasThis = !(method->modifiers & ModStatic);
             func(method, lower(method->name) == "__construct");
+            hasThis = false;
         } else {
             /* свойство или константа: m->method здесь nullptr */
             checkModifiers(m->modifiers, m->line);
@@ -370,6 +397,7 @@ void Semantic::cls(ClassNode* c) {
             for (VarDeclNode* v : m->vars) expr(v->value);
         }
     }
+    currentClass = nullptr;
 }
 
 void Semantic::checkTarget(ExprNode* target) {

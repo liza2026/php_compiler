@@ -16,6 +16,8 @@ public:
 private:
     int errors = 0;
     int loops = 0;
+    ClassNode* currentClass = nullptr;   // nullptr - позиция вне класса
+    bool hasThis = false;                // есть ли объект
     std::map<std::string, FunctionNode*> functions;   // ключ - имя в нижнем регистре
     std::map<std::string, ClassInfo> classes;
 

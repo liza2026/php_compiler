@@ -3,5 +3,5 @@ $list = [new Foo(), new Bar(1, 2), new $cls(3)];
 $one = new $cls;
 $two = new (getClassName())(1);
 $filled = array_fill(0, 5, new Foo());
-$s = new static();
+class S { function make() { return new static(); } }
 return (new Foo())(1);
