@@ -239,6 +239,9 @@ std::string exprTypeName(ExprType type) {
         case ListExpr: return "list [ ]";
         case ListAssignExpr: return "[ ] = (list)";
         case AssignRefExpr: return "=&";
+        case IndexAssignExpr: return "[ ]=";
+        case PropAssignExpr: return "->=";
+        case StaticAssignExpr: return "::=";
     }
     return "?";
 }

@@ -38,6 +38,7 @@ private:
     void error(int line, const std::string& msg);
 
     void checkTarget(ExprNode* target);
+    void rewriteAssign(ExprNode* e);
     void checkList(ExprNode* list);
     void checkJump(StmtNode* s);
     void checkModifiers(int mods, int line);

@@ -59,7 +59,12 @@ enum ExprType {
     CoalesceExpr, InstanceofExpr,
 
     /* тернарный: operands[0] ? operands[1] : operands[2]; operands[1] == nullptr для ?: */
-    TernaryExpr
+    TernaryExpr,
+
+    /* эти узлы создаёт семантика */
+    IndexAssignExpr,    // operands: массив, индекс (nullptr у $a[]), значение
+    PropAssignExpr,     // operands: объект, имя свойства, значение
+    StaticAssignExpr    // operands: класс, имя свойства, значение
 };
 
 class ExprNode {

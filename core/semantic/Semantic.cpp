@@ -354,6 +354,7 @@ void Semantic::expr(ExprNode* e) {
     }
 
     exprList(e->operands);
+    rewriteAssign(e);    // после проверок и обхода детей
 }
 
 void Semantic::func(FunctionNode* f, bool isCtor) {
@@ -454,6 +455,40 @@ void Semantic::checkTarget(ExprNode* target) {
         error(target->line, "нельзя присваивать в $this");
     else if (!isWritable(target))
         error(target->line, "нельзя записать значение в \"" + exprTypeName(target->type) + "\"");
+}
+
+void Semantic::rewriteAssign(ExprNode* e) {
+    if (e->type != AssignExpr) return;
+
+    ExprNode* target = e->operands[0];
+    if (target->parenthesized) return;      // ошибку уже выдал checkTarget
+    ExprNode* value = e->operands[1];
+
+    if (target->type == IndexExpr) {                // a[i] = v
+        ExprNode* array = target->operands[0];
+        /* у $a[] индекса нет */
+        ExprNode* index = target->operands.size() > 1 ? target->operands[1] : nullptr;
+        e->type = IndexAssignExpr;
+        e->operands = {array, index, value};
+    }
+    else if (target->type == PropExpr) {            // o->name = v
+        ExprNode* object = target->operands[0];
+        ExprNode* name = target->operands[1];
+        e->type = PropAssignExpr;
+        e->operands = {object, name, value};
+    }
+    else if (target->type == StaticMemberExpr) {    // A::$name = v
+        ExprNode* classExpr = target->operands[0];
+        ExprNode* name = target->operands[1];
+        e->type = StaticAssignExpr;
+        e->operands = {classExpr, name, value};
+    }
+    else {
+        return;                                     // $a = v остаётся как есть
+    }
+
+    delete target;                                  // дети уже переехали в e
+    Console::SemanticLog(e->line, "преобразование в " + exprTypeName(e->type));
 }
 
 void Semantic::checkList(ExprNode* list) {
