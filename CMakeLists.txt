@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(php_parser CXX)
+project(php_compiler CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,7 +12,7 @@ BISON_TARGET(Parser ${CMAKE_SOURCE_DIR}/parser.y ${CMAKE_BINARY_DIR}/parser.tab.
         DEFINES_FILE ${CMAKE_BINARY_DIR}/parser.tab.hpp)
 ADD_FLEX_BISON_DEPENDENCY(Lexer Parser)
 
-add_executable(php_parser
+add_executable(php_compiler
         main.cpp
         core/helpers/Console.cpp
         core/helpers/Buffer.cpp
@@ -25,17 +25,17 @@ add_executable(php_parser
         ${BISON_Parser_OUTPUTS}
 )
 
-target_compile_definitions(php_parser PRIVATE
+target_compile_definitions(php_compiler PRIVATE
         CONSOLE_LEXER_LOG_ENABLED
         CONSOLE_PARSER_LOG_ENABLED
         CONSOLE_SEMANTIC_LOG_ENABLED
 )
 
-target_include_directories(php_parser PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
+target_include_directories(php_compiler PRIVATE ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR})
 
 
 add_executable(run_tests tests/run_tests.cpp)
-add_dependencies(run_tests php_parser)
+add_dependencies(run_tests php_compiler)
 target_compile_definitions(run_tests PRIVATE
-        PARSER_EXE="$<TARGET_FILE:php_parser>"
+        PARSER_EXE="$<TARGET_FILE:php_compiler>"
         TESTS_DIR="${CMAKE_SOURCE_DIR}/tests/parser")

@@ -1,6 +1,6 @@
 // Прогон всех тестов парсера одной командой: tests/parser/valid и tests/parser/invalid.
 //
-// Собирается как отдельная цель run_tests (см. CMakeLists.txt). Путь к php_parser и к папке
+// Собирается как отдельная цель run_tests (см. CMakeLists.txt). Путь к php_compiler и к папке
 // с тестами CMake подставляет сам, поэтому в CLion достаточно выбрать run_tests и нажать Run.
 //
 // Аргументы (необязательные, задаются в Edit Configurations -> Program arguments):
@@ -141,7 +141,7 @@ int main(int argc, char* argv[]) {
     }
 
     if (exe.empty() || !fs::exists(exe)) {
-        std::cout << "Не найден php_parser: " << exe.string() << "\nСоберите проект или передайте путь к парсеру аргументом.\n";
+        std::cout << "Не найден php_compiler: " << exe.string() << "\nСоберите проект или передайте путь к парсеру аргументом.\n";
         return 2;
     }
 
