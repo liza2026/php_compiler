@@ -20,6 +20,8 @@ private:
     bool hasThis = false;                // есть ли объект
     std::map<std::string, FunctionNode*> functions;   // ключ - имя в нижнем регистре
     std::map<std::string, ClassInfo> classes;
+    LocalTable mainLocals;               // переменные кода вне функций
+    LocalTable* locals = nullptr;        // таблица того тела, которое сейчас обходим
 
     void collect(const std::vector<StmtNode*>& program);
     void collectMembers(ClassInfo& info);

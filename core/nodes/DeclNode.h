@@ -6,6 +6,7 @@
 #include "ExprNode.h"
 #include "StmtNode.h"
 #include "List.h"
+#include <map>
 
 enum Modifier {
     NoModifier  = 0,
@@ -44,6 +45,20 @@ public:
                              std::string* name, ExprNode* defaultValue);
 };
 
+/* Таблица локальных переменных: имя -> номер ячейки (слота) в JVM */
+struct LocalTable {
+    std::map<std::string, int> slots;
+    int count = 0;                      // сколько слотов занято
+
+    /* номер переменной; если её ещё нет, выдаётся следующий */
+    int add(const std::string& name) {
+        auto found = slots.find(name);
+        if (found != slots.end()) return found->second;
+        slots[name] = count;
+        return count++;
+    }
+};
+
 /* Функция или метод. body == nullptr у метода без тела: function f();
    modifiers - только у методов */
 class FunctionNode {
@@ -55,6 +70,7 @@ public:
     TypeNode* returnType = nullptr;
     StmtNode* body = nullptr;
     int line;
+    LocalTable locals;
 
     static FunctionNode* create(bool byRefReturn, std::string* name, std::vector<ParamNode*>* params,
                                 TypeNode* returnType, StmtNode* body);

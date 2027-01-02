@@ -80,13 +80,22 @@ static bool isBuiltinClass(const std::string& key) {
     return key == "exception";
 }
 
+static void dumpLocals(const std::string& where, const LocalTable& table) {
+    for (const auto& [name, slot] : table.slots) {
+        Console::Log("[LOCALS " + where + "] $" + name + " -> слот " + std::to_string(slot));
+    }
+}
+
 bool Semantic::run(std::vector<StmtNode*>* program) {
     if (!program) return true;
     collect(*program);      // сначала таблицы, потом проверки
     int before = errors;
     checkInheritance();
     if (errors == before) checkOverrides();   // при цикле обход родителей не закончится
+    mainLocals.count = 1;   // слот 0 занят параметром String[] args у main
+    locals = &mainLocals;
     stmtList(*program);
+    dumpLocals("main", mainLocals);
     return errors == 0;
 }
 
@@ -281,6 +290,11 @@ void Semantic::stmt(StmtNode* s) {
         error(s->line, "try без catch и finally");
     }
 
+    /* переменная в catch - тоже локальная */
+    if (s->type == CatchStmt && !s->catchVar.empty()) {
+        s->catchSlot = locals->add(s->catchVar);
+    }
+
     /* у каждого вида оператора заполнены только свои поля, пустые пропускаются */
     expr(s->expr);
     exprList(s->exprList);
@@ -353,7 +367,18 @@ void Semantic::expr(ExprNode* e) {
         }
     }
 
-    exprList(e->operands);
+    /* $this уже в таблице, если объект есть; если нет - это ошибка выше */
+    if (e->type == VarExpr && locals && (e->name != "this" || hasThis)) {
+        e->slot = locals->add(e->name);
+        Console::SemanticLog(e->line, "переменная $" + e->name + " -> слот " + std::to_string(e->slot));
+    }
+
+    /* в A::$x часть $x - это имя свойства, а не локальная переменная */
+    if (e->type == StaticMemberExpr && e->operands[1]->type == VarExpr) {
+        expr(e->operands[0]);
+    } else {
+        exprList(e->operands);
+    }
     rewriteAssign(e);    // после проверок и обхода детей
 }
 
@@ -364,8 +389,14 @@ void Semantic::func(FunctionNode* f, bool isCtor) {
     bool hasDefaultValue = false;
     bool hasVariadic = false;
     std::vector<std::string> names;
+    /* у каждой функции своя таблица; внешнюю запоминаем */
+    LocalTable* outer = locals;
+    locals = &f->locals;
+    if (hasThis) locals->add("this");       // слот 0 - объект
 
     for (ParamNode* p : f->params) {
+        locals->add(p->name);
+
         /* ... не у последнего параметра */
         if (p->variadic && !hasVariadic) {
             hasVariadic = true;
@@ -409,11 +440,15 @@ void Semantic::func(FunctionNode* f, bool isCtor) {
         }
     }
     stmt(f->body);
+    dumpLocals(f->name, f->locals);
+    locals = outer;
 }
 
 void Semantic::cls(ClassNode* c) {
     if (!c) return;
     currentClass = c;
+    LocalTable* outer = locals;
+    locals = nullptr;       // значения свойств и констант - не код функции
     Console::SemanticLog(c->line, "class: " + c->name);
 
     if (c->modifiers) {
@@ -446,6 +481,7 @@ void Semantic::cls(ClassNode* c) {
         }
     }
     currentClass = nullptr;
+    locals = outer;
 }
 
 void Semantic::checkTarget(ExprNode* target) {

@@ -74,6 +74,7 @@ public:
     std::string name;
     long long intValue = 0;
     double floatValue = 0;
+    int slot = -1;      // номер локальной переменной у VarExpr
     bool boolValue = false;
     std::vector<ExprNode*> operands;
 

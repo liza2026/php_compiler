@@ -56,6 +56,7 @@ public:
     std::vector<StmtNode*> catches;
     std::vector<std::string> catchTypes;
     std::string catchVar;
+    int catchSlot = -1;         // номер переменной catch
     StmtNode* finallyBody = nullptr;
 
     FunctionNode* function = nullptr;
