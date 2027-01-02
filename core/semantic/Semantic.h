@@ -49,6 +49,7 @@ private:
     const ClassInfo* parentOf(const ClassInfo& info) const;
     void checkOverrides();
     void checkOverride(int mods, int parentMods, int line, const std::string& what);
+    void buildConstants();
 };
 
 #endif //PHP_COMPILER_SEMANTIC_H

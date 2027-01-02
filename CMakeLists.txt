@@ -21,6 +21,7 @@ add_executable(php_compiler
         core/nodes/StmtNode.cpp
         core/nodes/TreePrinter.cpp
         core/semantic/Semantic.cpp
+        core/semantic/ConstantPool.cpp
         ${FLEX_Lexer_OUTPUTS}
         ${BISON_Parser_OUTPUTS}
 )

@@ -4,6 +4,7 @@
 #include <map>
 #include <string>
 #include "core/nodes/DeclNode.h"
+#include "core/semantic/ConstantPool.h"
 
 /* свойство или константа */
 struct MemberInfo {
@@ -18,6 +19,7 @@ struct ClassInfo {
     std::map<std::string, MemberInfo> fields;
     std::map<std::string, MemberInfo> constants;
     std::map<std::string, FunctionNode*> methods;    // ключ в нижнем регистре
+    ConstantPool pool;      // таблица констант класса
 };
 
 #endif //PHP_COMPILER_CLASSINFO_H

@@ -96,6 +96,7 @@ bool Semantic::run(std::vector<StmtNode*>* program) {
     locals = &mainLocals;
     stmtList(*program);
     dumpLocals("main", mainLocals);
+    if (errors == 0) buildConstants();
     return errors == 0;
 }
 
@@ -274,6 +275,22 @@ void Semantic::checkOverride(int mods, int parentMods, int line, const std::stri
 
     if ((mods & ModStatic) != (parentMods & ModStatic))
         error(line, what + ": static должен совпадать с родительским");
+}
+
+void Semantic::buildConstants() {
+    for (auto& [key, info] : classes) {
+        /* класс без extends наследуется от Value из пакета rtl */
+        std::string parentName = "rtl/Value";
+        if (const ClassInfo* parent = parentOf(info)) {
+            parentName = parent->node->name;     // имя, как в объявлении родителя
+        } else if (!info.node->parent.empty()) {
+            parentName = "rtl/Exception";        // встроенный класс
+        }
+
+        info.pool.classRef(info.node->name);
+        info.pool.classRef(parentName);
+        info.pool.dump(info.node->name);
+    }
 }
 
 void Semantic::stmt(StmtNode* s) {
